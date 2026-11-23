@@ -26,6 +26,16 @@ export PUB_CACHE="${PUB_CACHE:-$WORK_DIR/pub_cache_shared}"
 LOG_DIR="$WORK_DIR/Archive/out/unit_tests_logs"
 mkdir -p "$LOG_DIR"
 
+# Job-scoped cleanup for the HTTP/1.1 override that init_flutter_test_env.sh
+# writes to ~/.gitconfig (CI steps are separate shells, so env vars cannot
+# carry the setting across steps). Unset it when this - the last consumer -
+# finishes. Covers normal exits; an outer SIGKILL leaves the setting behind,
+# which is harmless (the next job's init re-sets the same value idempotently).
+cleanup_git_http11() {
+    git config --global --unset http.https://github.com.version 2>/dev/null || true
+}
+trap cleanup_git_http11 EXIT
+
 # --- Helper: launch a shard ---
 
 declare -A SHARD_PIDS
@@ -50,10 +60,15 @@ launch_shard() {
         label="${shard}_all"
     fi
 
+    # Per-shard hard bound (build 00073: 12 subshards hung in flutter test's
+    # infinite "loading" for 3.5h until the outer 4h wrapper killed everything).
+    # GNU timeout (no --foreground) puts the child in its own process group and
+    # kills the whole group on expiry, so run_shard_test.sh -> dart ->
+    # flutter_tester die together and `wait` below always returns.
     if [ -n "$subshard" ]; then
-        env $env_export bash "$SCRIPT_DIR/run_shard_test.sh" "$shard" "$subshard" $extra_args &
+        timeout -k 60 5400 env $env_export bash "$SCRIPT_DIR/run_shard_test.sh" "$shard" "$subshard" $extra_args &
     else
-        env $env_export bash "$SCRIPT_DIR/run_shard_test.sh" "$shard" $extra_args &
+        timeout -k 60 5400 env $env_export bash "$SCRIPT_DIR/run_shard_test.sh" "$shard" $extra_args &
     fi
     pid=$!
     SHARD_PIDS[$label]=$pid

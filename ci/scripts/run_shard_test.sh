@@ -17,9 +17,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FLUTTER_ROOT="$SCRIPT_DIR/../.."
 
 SHARD="${1:?Usage: run_shard_test.sh <shard> [subshard] [extra_args...]}"
-SUBSHARD="${2:-}"
 shift
-[ -n "$SUBSHARD" ] && shift
+# Optional subshard: only treat $1 as a subshard name when it is not an
+# option flag, so 'run_shard_test.sh analyze --coverage ...' keeps the
+# flags in EXTRA_ARGS instead of swallowing them into SUBSHARD.
+SUBSHARD=""
+if [ $# -gt 0 ] && [[ "$1" != --* ]]; then
+    SUBSHARD="$1"
+    shift
+fi
 EXTRA_ARGS=("$@")
 
 export OHOS_CI=true
@@ -78,11 +84,20 @@ while [ $attempt -le $MAX_RETRIES ]; do
         fi
     fi
 
-    # Asset write conflict: exit code 1 with "Could not write file to" in current attempt's log
-    if [ $exit_code -eq 1 ] && tail -c +$((log_offset + 1)) "$LOG_FILE" | grep -q "Could not write file to"; then
+    # Asset write/copy conflict: exit code 1 with a race signature in the current
+    # attempt's log. 3.47 races on build/unit_test_assets/NativeAssetsManifest.json
+    # (build 20261113-1-00073: "Cannot copy file to ..." in framework_tests/libraries_2_3,
+    # exit 1 in 8s while 8 shards started together) and the older shaders/*.spirv
+    # conflict surfaces as "Could not write file to". Additionally, test.dart
+    # reports a child killed by SIGABRT as "exit code -6" in its error banner
+    # and then exits 1 itself, so the signal-derived 134/139 codes never reach
+    # the check above (build 20261123-1-00208: framework_tests/widget_extras
+    # died in flutter_gallery tests with no retry fired). All transient
+    # per-shard; a retry after a short backoff passes.
+    if [ $exit_code -eq 1 ] && tail -c +$((log_offset + 1)) "$LOG_FILE" | grep -Eq "Could not write file to|Cannot copy file to|failed to copy file|exited with exit code -6"; then
         attempt=$((attempt + 1))
         if [ $attempt -le $MAX_RETRIES ]; then
-            echo "[$(date +%H:%M:%S)] RETRY ($attempt/$MAX_RETRIES): SHARD=$SHARD SUBSHARD=$SUBSHARD (asset write conflict)" | tee -a "$LOG_FILE"
+            echo "[$(date +%H:%M:%S)] RETRY ($attempt/$MAX_RETRIES): SHARD=$SHARD SUBSHARD=$SUBSHARD (transient failure: asset conflict or SIGABRT)" | tee -a "$LOG_FILE"
             sleep 15
             continue
         fi

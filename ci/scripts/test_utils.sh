@@ -63,12 +63,29 @@ init_package() {
     local timeout_sec="${2:-120}"
     local log_file="$3"
 
-    if [ -d "$pkg_path" ]; then
-        log_info "Initializing: $(basename "$pkg_path")"
-        timeout $timeout_sec bash -c "cd '$pkg_path' && flutter pub get" >> "$log_file" 2>&1
-        return $?
-    else
+    if [ ! -d "$pkg_path" ]; then
         log_warn "Package not found: $pkg_path"
         return 1
     fi
+
+    local attempts="${4:-2}"
+    local attempt=1
+    local rc=0
+    while :; do
+        log_info "Initializing: $(basename "$pkg_path") (attempt $attempt/$attempts)"
+        # -k 60: SIGKILL after a 60s grace period if the pub get process
+        # ignores SIGTERM, so the retry loop below actually fires (same
+        # rationale as the other timeout sites in this PR).
+        timeout -k 60 $timeout_sec bash -c "cd '$pkg_path' && flutter pub get" >> "$log_file" 2>&1
+        rc=$?
+        if [ $rc -eq 0 ]; then
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        if [ $attempt -gt $attempts ]; then
+            break
+        fi
+        log_warn "pub get failed (exit $rc), retrying: $(basename "$pkg_path")"
+    done
+    return $rc
 }

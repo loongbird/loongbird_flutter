@@ -12,6 +12,10 @@
 # Wave 1 (t=0):  Heavy framework subshards (libraries x3, widgets x3)
 # Wave 2 (t=2m): Medium shards (misc, misc2, widget_extras, tool_tests_commands)
 # Wave 3 (t=4m): Light shards (slow, general, snippets, host_cross_arch)
+#
+# Wave 1 shards run with --coverage; after all shards finish, the shard lcov
+# files are merged into a summary report (lcov.info + HTML), as on
+# oh-3.35.7-dev.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FLUTTER_ROOT="$SCRIPT_DIR/../.."
@@ -22,6 +26,16 @@ export PUB_CACHE="${PUB_CACHE:-$WORK_DIR/pub_cache_shared}"
 LOG_DIR="$WORK_DIR/Archive/out/unit_tests_logs"
 mkdir -p "$LOG_DIR"
 
+# Job-scoped cleanup for the HTTP/1.1 override that init_flutter_test_env.sh
+# writes to ~/.gitconfig (CI steps are separate shells, so env vars cannot
+# carry the setting across steps). Unset it when this - the last consumer -
+# finishes. Covers normal exits; an outer SIGKILL leaves the setting behind,
+# which is harmless (the next job's init re-sets the same value idempotently).
+cleanup_git_http11() {
+    git config --global --unset http.https://github.com.version 2>/dev/null || true
+}
+trap cleanup_git_http11 EXIT
+
 # --- Helper: launch a shard ---
 
 declare -A SHARD_PIDS
@@ -31,6 +45,7 @@ launch_shard() {
     local shard="$1"
     local subshard="${2:-}"
     local extra_env="${3:-}"
+    local extra_args="${4:-}"
 
     env_label=""
     env_export=""
@@ -45,10 +60,15 @@ launch_shard() {
         label="${shard}_all"
     fi
 
+    # Per-shard hard bound (build 00073: 12 subshards hung in flutter test's
+    # infinite "loading" for 3.5h until the outer 4h wrapper killed everything).
+    # GNU timeout (no --foreground) puts the child in its own process group and
+    # kills the whole group on expiry, so run_shard_test.sh -> dart ->
+    # flutter_tester die together and `wait` below always returns.
     if [ -n "$subshard" ]; then
-        env $env_export bash "$SCRIPT_DIR/run_shard_test.sh" "$shard" "$subshard" &
+        timeout -k 60 5400 env $env_export bash "$SCRIPT_DIR/run_shard_test.sh" "$shard" "$subshard" $extra_args &
     else
-        env $env_export bash "$SCRIPT_DIR/run_shard_test.sh" "$shard" &
+        timeout -k 60 5400 env $env_export bash "$SCRIPT_DIR/run_shard_test.sh" "$shard" $extra_args &
     fi
     pid=$!
     SHARD_PIDS[$label]=$pid
@@ -62,14 +82,14 @@ launch_shard() {
 
 echo "[$(date +%H:%M:%S)] Wave 1: Launching heavy framework shards"
 
-launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=1_3"
-launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=2_3"
-launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=3_3"
-launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=non_material OHOS_NON_MATERIAL_SUBSHARD=1_2"
-launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=non_material OHOS_NON_MATERIAL_SUBSHARD=2_2"
-launch_shard framework_tests widgets   "OHOS_WIDGETS_SUBSHARD=1_3"
-launch_shard framework_tests widgets   "OHOS_WIDGETS_SUBSHARD=2_3"
-launch_shard framework_tests widgets   "OHOS_WIDGETS_SUBSHARD=3_3"
+launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=1_3" "--coverage --coverage-path=coverage/lcov_libraries_1_3.info"
+launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=2_3" "--coverage --coverage-path=coverage/lcov_libraries_2_3.info"
+launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=3_3" "--coverage --coverage-path=coverage/lcov_libraries_3_3.info"
+launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=non_material OHOS_NON_MATERIAL_SUBSHARD=1_2" "--coverage --coverage-path=coverage/lcov_libraries_non_material_1_2.info"
+launch_shard framework_tests libraries "OHOS_LIBRARIES_SUBSHARD=non_material OHOS_NON_MATERIAL_SUBSHARD=2_2" "--coverage --coverage-path=coverage/lcov_libraries_non_material_2_2.info"
+launch_shard framework_tests widgets   "OHOS_WIDGETS_SUBSHARD=1_3" "--coverage --coverage-path=coverage/lcov_widgets_1_3.info"
+launch_shard framework_tests widgets   "OHOS_WIDGETS_SUBSHARD=2_3" "--coverage --coverage-path=coverage/lcov_widgets_2_3.info"
+launch_shard framework_tests widgets   "OHOS_WIDGETS_SUBSHARD=3_3" "--coverage --coverage-path=coverage/lcov_widgets_3_3.info"
 
 # --- Wave 2: Medium shards (t=2min) ---
 # Wait 2 minutes for the heavy shards to finish their initial compilation
@@ -113,6 +133,62 @@ for label in "${!SHARD_PIDS[@]}"; do
         FAILED_SHARDS+=("$label")
     fi
 done
+
+# --- Merge sharded coverage data & generate HTML report ---
+
+# Ensure lcov (provides lcov + genhtml) is available; install if missing.
+ensure_lcov() {
+    if command -v genhtml >/dev/null 2>&1 && command -v lcov >/dev/null 2>&1; then
+        return 0
+    fi
+    echo "[$(date +%H:%M:%S)] lcov not found, attempting installation..."
+    if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq 2>/dev/null || true
+        apt-get install -y lcov
+    else
+        echo "[$(date +%H:%M:%S)] WARN: apt-get not available, cannot install lcov"
+        return 1
+    fi
+}
+
+COVERAGE_DIR="$FLUTTER_ROOT/packages/flutter/coverage"
+LCOV_FILES=()
+if [ -d "$COVERAGE_DIR" ]; then
+    for f in "$COVERAGE_DIR"/lcov_*.info; do
+        [ -f "$f" ] && LCOV_FILES+=("$f")
+    done
+fi
+
+if [ ${#LCOV_FILES[@]} -gt 0 ]; then
+    mkdir -p "$LOG_DIR/reports"
+    MERGED_LCOV="$COVERAGE_DIR/lcov.info"
+    ensure_lcov
+    if command -v lcov >/dev/null 2>&1; then
+        lcov_args=()
+        for f in "${LCOV_FILES[@]}"; do
+            lcov_args+=(--add-tracefile "$f")
+        done
+        lcov "${lcov_args[@]}" --output-file "$MERGED_LCOV" 2>/dev/null \
+            || cat "${LCOV_FILES[@]}" > "$MERGED_LCOV"
+    else
+        cat "${LCOV_FILES[@]}" > "$MERGED_LCOV"
+    fi
+    cp "$MERGED_LCOV" "$LOG_DIR/reports/lcov.info"
+    echo "[$(date +%H:%M:%S)] Coverage: merged ${#LCOV_FILES[@]} file(s) -> $LOG_DIR/reports/lcov.info"
+
+    # Generate HTML report
+    HTML_REPORT_DIR="$LOG_DIR/reports/coverage_html"
+    if command -v genhtml >/dev/null 2>&1; then
+        genhtml "$MERGED_LCOV" -o "$HTML_REPORT_DIR" \
+            --no-branch-coverage --ignore-errors source --no-source \
+            2>/dev/null && echo "[$(date +%H:%M:%S)] Coverage: HTML report -> $HTML_REPORT_DIR/index.html" \
+            || echo "[$(date +%H:%M:%S)] WARN: genhtml failed"
+    else
+        echo "[$(date +%H:%M:%S)] WARN: genhtml not available, skipping HTML report"
+    fi
+else
+    echo "[$(date +%H:%M:%S)] Coverage: no shard lcov files found"
+fi
 
 # --- Summary ---
 

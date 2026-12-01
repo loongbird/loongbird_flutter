@@ -103,7 +103,7 @@ export default function dialogWindowHostTest() {
       preferred.preferredViewWidth = 400;
       preferred.preferredViewHeight = 300;
       const owner = new FakeWindow();
-      // FakeWindow default frame 0,0 1000x800, dpr 1 鈫?400x300 centered.
+      // FakeWindow default frame 0,0 1000x800, dpr 1 →400x300 centered.
       const rect = host.getInitialRect(preferred,
         constraintsForDialog(200, 100, 800, 600), owner as ESObject as window.Window);
       expect(rect.left).assertEqual(300);

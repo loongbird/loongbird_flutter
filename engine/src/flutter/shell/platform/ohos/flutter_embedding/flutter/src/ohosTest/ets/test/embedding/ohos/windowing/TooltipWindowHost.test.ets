@@ -28,11 +28,11 @@ class TestTooltipHost extends TooltipWindowHost {
 
   testDpr: number = 2.0;
 
-  /** 0 鈫?returns placePhysical (PHYSICAL px); else "no positioner". */
+  /** 0 →returns placePhysical (PHYSICAL px); else "no positioner". */
   placementRc: number = 1;
   placePhysical: window.Rect = { left: 160, top: 240, width: 250, height: 100 };
 
-  /** Positioner args per call (child W/H, parent L/T/W/H, work L/T/W/H 鈥?
+  /** Positioner args per call (child W/H, parent L/T/W/H, work L/T/W/H —
    * all PHYSICAL). */
   placementArgs: Array<number> = new Array<number>();
   placementCalls: number = 0;
@@ -71,7 +71,7 @@ class TestTooltipHost extends TooltipWindowHost {
 // Parent-move tracking / policy close is deliberately NOT host-side; the
 // window's lifetime policy belongs to the framework.
 
-/** Decorated parent: frame (100,200 1000x800) + (10,20) inset 鈫?content
+/** Decorated parent: frame (100,200 1000x800) + (10,20) inset →content
  * rect (110,220 980x760) in physical px. */
 function decoratedParent(): FakeWindow {
   const fake = new FakeWindow();
@@ -127,7 +127,7 @@ export default function tooltipWindowHostTest() {
           parent as ESObject as window.Window, { width: 400, height: 200 });
         const a = host.placementArgs;
         expect(a.length).assertEqual(10);
-        expect(a[0]).assertEqual(800);   // funnel 400x200 脳 dpr 2
+        expect(a[0]).assertEqual(800);   // funnel 400x200 × dpr 2
         expect(a[1]).assertEqual(400);
         expect(a[2]).assertEqual(110);   // content rect, physical
         expect(a[3]).assertEqual(220);
@@ -151,7 +151,7 @@ export default function tooltipWindowHostTest() {
         expect(birth.placed).assertFalse();
         expect(birth.rect.left).assertEqual(0);
         expect(birth.rect.top).assertEqual(0);
-        expect(birth.rect.width).assertEqual(800);  // funnel 脳 dpr
+        expect(birth.rect.width).assertEqual(800);  // funnel × dpr
         expect(birth.rect.height).assertEqual(400);
         expect(host.placementArgs[0]).assertEqual(800);
         expect(host.placementArgs[1]).assertEqual(400);
@@ -200,7 +200,7 @@ export default function tooltipWindowHostTest() {
         const host = mountedHost(ctx, own, parent, 11);
         host.placementRc = 0;
 
-        // No content report yet 鈫?early-out (birth stays offscreen).
+        // No content report yet →early-out (birth stays offscreen).
         await host.updatePosition();
         expect(host.placementCalls).assertEqual(0);
 
@@ -221,7 +221,7 @@ export default function tooltipWindowHostTest() {
         host.placementRc = 0;
 
         host.didUpdateViewSize(600, 300);
-        host.didUpdateViewSize(600, 300);  // unchanged 鈫?no re-placement
+        host.didUpdateViewSize(600, 300);  // unchanged →no re-placement
         await sleep(0);
         expect(host.placementCalls).assertEqual(1);
         done();
@@ -235,7 +235,7 @@ export default function tooltipWindowHostTest() {
         const host = mountedHost(ctx, own, parent, 13);
         host.placementRc = 0;
 
-        // Three reports while the first placement is in flight 鈫?two runs,
+        // Three reports while the first placement is in flight →two runs,
         // the re-run seeing the LATEST size (physical).
         host.didUpdateViewSize(600, 300);
         host.didUpdateViewSize(700, 350);
@@ -376,7 +376,7 @@ export default function tooltipWindowHostTest() {
         request.preferredConstraints.viewMinWidth = 0;
         request.preferredConstraints.viewMinHeight = 0;
         size = (host as Any).initialSurfaceSize(parent as ESObject as window.Window);
-        // drawable 980x760 physical / dpr 2 鈫?490x380 logical.
+        // drawable 980x760 physical / dpr 2 →490x380 logical.
         expect(size.width).assertEqual(490);
         expect(size.height).assertEqual(380);
       });

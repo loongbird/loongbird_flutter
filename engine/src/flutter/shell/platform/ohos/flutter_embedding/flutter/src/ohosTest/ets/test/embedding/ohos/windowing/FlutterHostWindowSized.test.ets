@@ -16,7 +16,7 @@ import { FakeWindow, FakeHostContext, sleep } from './Fakes';
 import Any from '../../../../../../main/ets/plugin/common/Any';
 
 /** Concrete sized host: fixed density 1.0 seam, REGULAR archetype, no parent
- * (moveWindow early-outs 鈥?placement is not under test here). */
+ * (moveWindow early-outs —placement is not under test here). */
 class TestSizedHost extends FlutterHostWindowSized {
   constructor(ctx: WindowHostContext, viewId: number,
               sizedToContent: boolean, resizable: boolean,
@@ -74,7 +74,7 @@ export default function flutterHostWindowSizedTest() {
           expect(fake.constraintCalls[0][0]).assertEqual(300); // minWidth
           expect(fake.constraintCalls[0][1]).assertEqual(300); // maxWidth
           expect(fake.constraintCalls[0][2]).assertEqual(200); // minHeight
-          await sleep(0); // pin promise chain 鈫?resize
+          await sleep(0); // pin promise chain →resize
           expect(fake.resizeCalls.length).assertEqual(1);
           expect(fake.resizeCalls[0][0]).assertEqual(300);
           expect(fake.resizeCalls[0][1]).assertEqual(200);
@@ -162,7 +162,7 @@ export default function flutterHostWindowSizedTest() {
           expect(fake.resizeCalls.length).assertEqual(1);
           expect(fake.resizeCalls[0][0]).assertEqual(300);
           expect(fake.resizeCalls[0][1]).assertEqual(200);
-          await sleep(0); // resize promise 鈫?setViewSizedToContent(viewId, false)
+          await sleep(0); // resize promise →setViewSizedToContent(viewId, false)
           expect(ctx.sizedToContent.length).assertEqual(1);
           expect(ctx.sizedToContent[0][0]).assertEqual(37);
           expect(ctx.sizedToContent[0][1]).assertEqual(0);
@@ -182,7 +182,7 @@ export default function flutterHostWindowSizedTest() {
           host.setWindow(fake as ESObject as window.Window);
           host.didUpdateViewSize(300, 200);
           expect(fake.resizeCalls.length).assertEqual(1);
-          await sleep(0); // catch 鈫?physicalWidth/Height reset
+          await sleep(0); // catch →physicalWidth/Height reset
           // No tracking handoff while the resize keeps failing.
           expect(ctx.sizedToContent.length).assertEqual(0);
           // The same report retries once resize recovers (dedup was reset).
@@ -201,7 +201,7 @@ export default function flutterHostWindowSizedTest() {
         Level.LEVEL0, (done: Function) => {
           const ctx = new FakeHostContext();
           const host = parentedChild(ctx, 40, true);
-          host.didUpdateViewSize(300, 200); // 鈫?window 300x200 over 1000x800
+          host.didUpdateViewSize(300, 200); // →window 300x200 over 1000x800
           const fake = host.getWindow() as ESObject as FakeWindow;
           expect(fake.moveCalls.length).assertEqual(1);
           expect(fake.moveCalls[0][0]).assertEqual(350); // (1000-300)/2

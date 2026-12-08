@@ -8,7 +8,6 @@ import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 
 import '../widgets/split_view_config.dart';
-import '../widgets/split_view_debug.dart';
 import '../widgets/split_view_manager.dart';
 import 'message_codecs.dart';
 import 'platform_channel.dart';
@@ -59,9 +58,6 @@ class SplitViewConfigLoader {
           final Map<String, dynamic> config = _extractSplitOptions(fullConfig);
           _rawConfig = config;
 
-          assert(splitViewDebug(() => 'Received raw config from platform: $config'));
-          splitViewTrace('ConfigLoader.Received');
-
           SplitViewConfig().parseConfigSync();
           final dynamic iconData = fullConfig['placeholderIconData'];
           if (iconData != null && iconData is String) {
@@ -98,7 +94,6 @@ bool _tryApplyWindowStatus(Map<String, dynamic> message) {
   if (payload is Map) {
     final Object? value = payload['isSystemSplitScreen'];
     if (value is bool) {
-      assert(splitViewDebug(() => 'WindowStatus.Received isSystemSplitScreen=$value'));
       SplitViewManager().setWindowStatus(value);
     }
   }

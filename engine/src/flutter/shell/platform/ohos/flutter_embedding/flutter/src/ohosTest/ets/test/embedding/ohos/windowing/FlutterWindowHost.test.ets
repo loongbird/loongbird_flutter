@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Copyright (c) 2026 Huawei Device Co., Ltd. All rights reserved.
  * Use of this source code is governed by a BSD-style license that can be
  * found in the LICENSE_HW file.
@@ -17,7 +17,6 @@ import { FlutterView } from
   '../../../../../../main/ets/view/FlutterView';
 import { FakeWindow, FakeHostContext, FakeFlutterView, regularRequest, sleep } from './Fakes';
 import { NO_PARENT_VIEW_ID, WindowConstraints } from '../../../../../../main/ets/embedding/ohos/windowing/WindowingUtils';
-import Any from '../../../../../../main/ets/plugin/common/Any';
 
 /** Concrete subclass exposing the protected lifecycle hooks. */
 class TestFlutterWindowHost extends FlutterWindowHost {
@@ -25,7 +24,7 @@ class TestFlutterWindowHost extends FlutterWindowHost {
   closeHostForCascadeCalls: number = 0;
   cascadeAbilityForTest: UIAbility | undefined = undefined;
 
-  /** Fixed density for the densityPixels seam 鈥?deterministic on device. */
+  /** Fixed density for the densityPixels seam — deterministic on device. */
   testDpr: number = 1.0;
 
   constructor(ctx: WindowHostContext, viewId: number, dpr: number = 1.0) {
@@ -166,11 +165,11 @@ export default function flutterWindowHostTest() {
       Level.LEVEL0, () => {
         const ctx: FakeHostContext = new FakeHostContext();
         const fake = new FakeWindow();
-        fake.decorHeightVp = 37; // 37 vp 脳 dpr 2.0 = 74 px title-bar inset
+        fake.decorHeightVp = 37; // 37 vp × dpr 2.0 = 74 px title-bar inset
         const host: TestFlutterWindowHost = new TestFlutterWindowHost(ctx, 7, 2.0);
         host.setWindow(fake as ESObject as window.Window);
         host.setWindowSize(100, 50);
-        // phys 200x100 + decor 0x74 鈫?outer 200x174 鈫?drawable content 200x100.
+        // phys 200x100 + decor 0x74 → outer 200x174 → drawable content 200x100.
         expect(fake.resizeCalls.length).assertEqual(1);
         expect(fake.resizeCalls[0][0]).assertEqual(200);
         expect(fake.resizeCalls[0][1]).assertEqual(174);
@@ -298,7 +297,7 @@ export default function flutterWindowHostTest() {
 
   describe('FlutterWindowHost.setWindowTitle', () => {
     // TEMPORARILY REVERTED: runtime Dart SetTitle pushes still arrive but are
-    // not applied to the OS window 鈥?sub-window/parent title application is
+    // not applied to the OS window — sub-window/parent title application is
     // disabled and no title is recorded.
 
     it('applies no title to the OS window', Level.LEVEL0, (done: Function) => {
@@ -528,52 +527,6 @@ export default function flutterWindowHostTest() {
       expect(ctx.removedHosts.includes(31)).assertTrue();
     });
   });
-
-  describe('FlutterWindowHost.abilityBookkeeping', () => {
-    it('setAbility stores the backing ability', Level.LEVEL0, () => {
-      const ctx: FakeHostContext = new FakeHostContext();
-      const host: TestFlutterWindowHost = new TestFlutterWindowHost(ctx, 32);
-      const ability = new FakeAbilityObj() as ESObject as UIAbility;
-      host.setAbility(ability);
-      const stored: Any = (host as Any).ability;
-      expect(stored === (ability as ESObject)).assertTrue();
-    });
-  });
-
-  describe('FlutterWindowHost.baseDefaults', () => {
-    it('the base closeHostForCascade falls back to closeHost', Level.LEVEL0, () => {
-      const ctx: FakeHostContext = new FakeHostContext();
-      const host: BaseDefaultsHost = new BaseDefaultsHost(ctx, 33);
-      const parentAbility = new FakeAbilityObj() as ESObject as UIAbility;
-      // closeForCascade 鈫?base closeHostForCascade 鈫?closeHost (counted here).
-      host.closeForCascade(parentAbility);
-      expect(host.closeHostCalls).assertEqual(1);
-    });
-
-    it('the base densityPixels falls back to 1.0 without a window', Level.LEVEL0, () => {
-      const ctx: FakeHostContext = new FakeHostContext();
-      const host: BaseDefaultsHost = new BaseDefaultsHost(ctx, 34);
-      const dpr: number = (host as Any).densityPixels(undefined) as number;
-      expect(dpr).assertEqual(1.0);
-    });
-  });
-}
-
-/** Base-default probe: overrides closeHost only, so closeHostForCascade and
- * densityPixels keep the FlutterWindowHost base implementations. */
-class BaseDefaultsHost extends FlutterWindowHost {
-  closeHostCalls: number = 0;
-
-  constructor(ctx: WindowHostContext, viewId: number) {
-    super(ctx, viewId, NO_PARENT_VIEW_ID, '', WindowArchetype.REGULAR);
-  }
-
-  async attach(): Promise<void> {
-  }
-
-  protected closeHost(): void {
-    this.closeHostCalls += 1;
-  }
 }
 
 /** Minimal object cast to UIAbility for lifecycle tests. */

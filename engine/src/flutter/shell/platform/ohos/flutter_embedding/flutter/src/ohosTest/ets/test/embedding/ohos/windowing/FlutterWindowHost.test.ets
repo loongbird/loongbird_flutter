@@ -25,7 +25,7 @@ class TestFlutterWindowHost extends FlutterWindowHost {
   closeHostForCascadeCalls: number = 0;
   cascadeAbilityForTest: UIAbility | undefined = undefined;
 
-  /** Fixed density for the densityPixels seam —deterministic on device. */
+  /** Fixed density for the densityPixels seam 鈥?deterministic on device. */
   testDpr: number = 1.0;
 
   constructor(ctx: WindowHostContext, viewId: number, dpr: number = 1.0) {
@@ -166,11 +166,11 @@ export default function flutterWindowHostTest() {
       Level.LEVEL0, () => {
         const ctx: FakeHostContext = new FakeHostContext();
         const fake = new FakeWindow();
-        fake.decorHeightVp = 37; // 37 vp × dpr 2.0 = 74 px title-bar inset
+        fake.decorHeightVp = 37; // 37 vp 脳 dpr 2.0 = 74 px title-bar inset
         const host: TestFlutterWindowHost = new TestFlutterWindowHost(ctx, 7, 2.0);
         host.setWindow(fake as ESObject as window.Window);
         host.setWindowSize(100, 50);
-        // phys 200x100 + decor 0x74 →outer 200x174 →drawable content 200x100.
+        // phys 200x100 + decor 0x74 鈫?outer 200x174 鈫?drawable content 200x100.
         expect(fake.resizeCalls.length).assertEqual(1);
         expect(fake.resizeCalls[0][0]).assertEqual(200);
         expect(fake.resizeCalls[0][1]).assertEqual(174);
@@ -298,7 +298,7 @@ export default function flutterWindowHostTest() {
 
   describe('FlutterWindowHost.setWindowTitle', () => {
     // TEMPORARILY REVERTED: runtime Dart SetTitle pushes still arrive but are
-    // not applied to the OS window —sub-window/parent title application is
+    // not applied to the OS window 鈥?sub-window/parent title application is
     // disabled and no title is recorded.
 
     it('applies no title to the OS window', Level.LEVEL0, (done: Function) => {
@@ -545,7 +545,7 @@ export default function flutterWindowHostTest() {
       const ctx: FakeHostContext = new FakeHostContext();
       const host: BaseDefaultsHost = new BaseDefaultsHost(ctx, 33);
       const parentAbility = new FakeAbilityObj() as ESObject as UIAbility;
-      // closeForCascade →base closeHostForCascade →closeHost (counted here).
+      // closeForCascade 鈫?base closeHostForCascade 鈫?closeHost (counted here).
       host.closeForCascade(parentAbility);
       expect(host.closeHostCalls).assertEqual(1);
     });

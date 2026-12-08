@@ -33,13 +33,6 @@ void SemanticsTree::RemoveNode(int32_t id) {
   delete node;
 }
 
-void SemanticsTree::ClearInspectorAttributes() {
-  for (auto& entry : all_semantics_nodes_) {
-    entry.second->fontSize = std::nan("");
-    entry.second->backgroundColor = -1;
-  }
-}
-
 void SemanticsTree::ClearAccessibilityFocusNode() {
   if (focused_node_) {
     focused_node_->isAccessibilityFocued = false;

@@ -87,7 +87,7 @@ class DartFormatChecker {
         upstream = 'origin';
       }
     }
-    await _runGit(<String>['fetch', upstream, 'oh-3.47.9-dev'], processRunner);
+    await _runGit(<String>['fetch', upstream, 'oh-3.47.9-candidate.0'], processRunner);
     var result = '';
     try {
       // This is the preferred command to use, but developer checkouts often do

@@ -13,7 +13,6 @@ import 'package:flutter/foundation.dart';
 /// Usage:
 /// - [SystemChrome] calls [notifyLandscapeChange] when orientation preferences change
 /// - [SplitViewManager] listens to this notifier and reacts accordingly
-@internal
 class OrientationChangeNotifier extends ChangeNotifier {
   /// Returns the singleton [OrientationChangeNotifier] instance.
   factory OrientationChangeNotifier() => _instance;

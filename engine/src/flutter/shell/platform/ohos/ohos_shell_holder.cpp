@@ -12,7 +12,6 @@
 #include "flutter/shell/common/rasterizer.h"
 #include "flutter/shell/common/run_configuration.h"
 #include "flutter/shell/common/thread_host.h"
-#include "flutter/shell/platform/ohos/accessibility/ohos_semantics_inspector.h"
 #include "flutter/shell/platform/ohos/ohos_display.h"
 #include "flutter/shell/platform/ohos/ohos_vsync_voting_mgr.h"
 
@@ -266,12 +265,6 @@ OHOSShellHolder::OHOSShellHolder(
                                     io_runner         // io
   );
 
-#if (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_DEBUG)
-  fml::TaskRunner::RunNowOrPostTask(raster_runner, [this, raster_runner]() {
-    watchdogPair_ = fml::OhosWatchdog::MakeWatchdog(raster_runner);
-  });
-#endif
-
   napi_facade_->SetPlatformTaskRunner(platform_runner);
   FML_DLOG(INFO) << "before shell create";
   shell_ =
@@ -325,24 +318,10 @@ OHOSShellHolder::OHOSShellHolder(
 OHOSShellHolder::~OHOSShellHolder() {
   FML_LOG(INFO) << "MHN enter ~OHOSShellHolder()";
   StopDartMemoryMonitor();
-  std::function<void(size_t)> watchdogResetFunc = watchdogPair_.second;
-  size_t watchdogIndex = watchdogPair_.first;
-  if (watchdogIndex != 0 && watchdogResetFunc) {
-    watchdogResetFunc(watchdogIndex - 1);
-  }
   shell_.reset();
   thread_host_.reset();
   napi_facade_.reset();
   shell_ = nullptr;
-}
-
-std::shared_ptr<InspectorSnapshot> OHOSShellHolder::GetInspectorSnapshot() {
-  std::lock_guard<std::mutex> lock(*bridge_mutex_);
-  if (!bridge_->inspector_snapshot_) {
-    bridge_->inspector_snapshot_ = std::make_shared<InspectorSnapshot>();
-    PublishInspectorSnapshot(bridge_.get());
-  }
-  return bridge_->inspector_snapshot_;
 }
 
 bool OHOSShellHolder::IsValid() const {

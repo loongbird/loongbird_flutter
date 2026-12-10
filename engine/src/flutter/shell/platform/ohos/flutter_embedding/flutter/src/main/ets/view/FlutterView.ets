@@ -6,7 +6,6 @@
 
 import FlutterEngine, { HostVisibilityProvider } from '../embedding/engine/FlutterEngine';
 import Log from '../util/Log';
-import DfxLog from '../util/DfxLog';
 import { DVModel, DVModelChildren, DVModelEvents, DVModelParameters } from './DynamicView/dynamicView';
 import { display } from '@kit.ArkUI'
 import FlutterManager from '../embedding/ohos/FlutterManager';
@@ -21,7 +20,7 @@ import hiTraceMeter from '@ohos.hiTraceMeter'
 import { JSON } from '@kit.ArkTS';
 import TextInputPlugin from '../plugin/editing/TextInputPlugin';
 import { accessibility } from '@kit.AccessibilityKit';
-import { FrameNode, uiObserver } from '@kit.ArkUI';
+import { uiObserver } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import KeyEventChannel from '../embedding/engine/systemchannels/KeyEventChannel';
@@ -32,9 +31,6 @@ import { AUTOFILL_SUPPORT_API } from '../plugin/editing/OhosAutoFillHelper';
 
 const TAG = "FlutterViewTag";
 const EVENT_BACK_PRESS = 'EVENT_BACK_PRESS';
-// @deprecated: The Dart-side OhosFlexOverflowStrategy is deprecated and no longer sends dpiScale = -1.
-// This constant is only used in the reset branch of onDevicePixelRatioChange, which is dead code.
-// Kept for transitional compatibility only, and will be removed in a future release.
 const DPI_SCALE_RESET: number = -1;
 /** display.getRoundedCorner() is available since API 23 (flutter/flutter#179219). */
 const ROUNDED_CORNER_SUPPORT_API: number = 23;
@@ -325,8 +321,6 @@ export class FlutterView implements HostVisibilityProvider {
   private platformView: PlatformView | undefined = undefined;
   private isSurfaceAvailableForRendering: boolean = false
   private isXComponentAttachedToEngine: boolean = false
-  /** FrameNode used to register the inspector tree getter; kept for unregister. */
-  private inspectorFrameNode?: FrameNode | undefined
   private viewportMetrics = new ViewportMetrics();
   private displayInfo?: display.Display;
 
@@ -437,14 +431,10 @@ export class FlutterView implements HostVisibilityProvider {
       this.flutterEngine?.getFlutterNapi()?.LTPODispatchHighFrameRate();
     }
 
-    const keyboardHeight = this.getKeyboardHeight();
-    DfxLog.i(TAG,
-      `[FlutterDFX] chain=keyboard stage=back_press BackPress: keyboardHeight=${keyboardHeight}, view=${this.id}, handler=${this.flutterEngine?.getTextInputChannel()?.textInputMethodHandler != null}`);
-    if (keyboardHeight == 0) {
+    if (this.getKeyboardHeight() == 0) {
       this.flutterEngine?.getNavigationChannel()?.popRoute();
     } else {
-      const handler = this.flutterEngine?.getTextInputChannel()?.textInputMethodHandler;
-      handler?.hide();
+      this.flutterEngine?.getTextInputChannel()?.textInputMethodHandler?.hide();
     }
   };
 
@@ -475,9 +465,6 @@ export class FlutterView implements HostVisibilityProvider {
       this.flutterEngine?.getTextInputChannel()?.setDevicePixelRatio(this.displayInfo.densityPixels);
 
       // Calculate device pixel ratio
-      // @deprecated: The DPI_SCALE_RESET branch is dead code. The Dart-side OhosFlexOverflowStrategy is deprecated
-      // and no longer sends dpiScale = -1. The scale passed by densityUpdateCallback is customDensity / sysDensity,
-      // which is never -1. Kept for transitional compatibility only, and will be removed in a future release.
       // When dpiScaleFactor is DPI_SCALE_RESET, reset DPI to system default
       let newDevicePixelRatio: number;
       if (dpiScaleFactor === DPI_SCALE_RESET) {
@@ -550,12 +537,8 @@ export class FlutterView implements HostVisibilityProvider {
   }
 
   private routerPageUpdateCallback = (info: uiObserver.RouterPageInfo) => {
-    const keyboardHeight = this.getKeyboardHeight();
-    DfxLog.i(TAG,
-      `[FlutterDFX] chain=keyboard stage=router_page_update RouterPageUpdate: state=${info.state}, pageIndex=${info.index}, keyboardHeight=${keyboardHeight}, active=${this.isActive}, view=${this.id}, handler=${this.flutterEngine?.getTextInputChannel()?.textInputMethodHandler != null}`);
-    if (keyboardHeight !== 0 && info.state === uiObserver.RouterPageState.ON_PAGE_SHOW) {
-      const handler = this.flutterEngine?.getTextInputChannel()?.textInputMethodHandler;
-      handler?.hide();
+    if (this.getKeyboardHeight() !== 0 && info.state === uiObserver.RouterPageState.ON_PAGE_SHOW) {
+      this.flutterEngine?.getTextInputChannel()?.textInputMethodHandler?.hide();
     }
   }
 
@@ -647,8 +630,6 @@ export class FlutterView implements HostVisibilityProvider {
   }
   private windowStatusChangeCallback = (data: window.WindowStatusType) => {
     Log.i(TAG, "windowStatusChangeCallback " + data);
-    // Keep the engine's window status current even while this view is inactive.
-    this.reportWindowStatusToSplitView(data);
     if (!this.isActive) {
       Log.d(TAG, `${this.id} is not active. Ignoring window status change.`);
       return;
@@ -657,34 +638,6 @@ export class FlutterView implements HostVisibilityProvider {
       FlutterManager.getInstance().getFullScreenListener().onScreenStateChanged(data);
     }
   };
-
-  /**
-   * Reports the main window status to the split-view channel.
-   * Split-view only distinguishes FULL_SCREEN vs SPLIT_SCREEN.
-   * Other WindowStatusType values (FLOATING, MINIMIZE, MAXIMIZE, ...) have
-   * unrelated semantics and are not forwarded.
-   * @param status - The event status, or undefined to query the main window.
-   */
-  private reportWindowStatusToSplitView(status?: window.WindowStatusType): void {
-    const channel = this.flutterEngine?.getSplitViewConfigSystemChannel();
-    if (channel == null) {
-      return;
-    }
-    let current: window.WindowStatusType | undefined = status;
-    if (current === undefined) {
-      // Failure to read window status must not prevent engine attachment.
-      try {
-        current = this.mainWindow?.getWindowStatus();
-      } catch (e) {
-        Log.e(TAG, "Failed to get window status: " + JSON.stringify(e));
-        return;
-      }
-    }
-    if (current === window.WindowStatusType.FULL_SCREEN ||
-        current === window.WindowStatusType.SPLIT_SCREEN) {
-      channel.updateWindowStatus(current);
-    }
-  }
   private displayChangeCallback = (data: number) => {
     // Refresh the display info and keep the native system-density snapshot
     // in sync even when a custom DPI scale is active (see
@@ -714,8 +667,6 @@ export class FlutterView implements HostVisibilityProvider {
   }
   private keyboardHeightChangeCallback = (data: number) => {
     Log.i(TAG, "keyboardHeightChangeCallback " + data);
-    DfxLog.i(TAG,
-      `[FlutterDFX] chain=keyboard stage=keyboard_height_received source=keyboardHeightChange view=${this.id} height=${data} cachedHeight=${this.getKeyboardHeight()} active=${this.isActive}`);
     if (this.keyboardAvoidArea) {
       this.keyboardAvoidArea.bottomRect.height = data;
     }
@@ -778,9 +729,6 @@ export class FlutterView implements HostVisibilityProvider {
 
     try {
       this.context.eventHub.on(EVENT_BACK_PRESS, this.onBackPressCallback);
-      // @deprecated: The 'changeDevicePixelRatio' event is only triggered by DisplayMetricsChannel.updateDpiScale case,
-      // which is dead code (the Dart side no longer sends updateDpiScale). Kept for transitional compatibility only,
-      // and will be removed in a future release.
       this.context.eventHub.on('changeDevicePixelRatio', this.onDevicePixelRatioChange);
     } catch (e) {
       Log.e(TAG, "eventHub on error: " + JSON.stringify(e));
@@ -827,8 +775,6 @@ export class FlutterView implements HostVisibilityProvider {
 
     try {
       this.context.eventHub.off(EVENT_BACK_PRESS, this.onBackPressCallback);
-      // @deprecated: Corresponds to the @deprecated listener in
-      // registerDefaultCallbacks, will be removed together in a future release.
       this.context.eventHub.off('changeDevicePixelRatio', this.onDevicePixelRatioChange);
     } catch (e) {
       Log.e(TAG, "eventHub off error: " + JSON.stringify(e));
@@ -1174,7 +1120,6 @@ export class FlutterView implements HostVisibilityProvider {
       this.onFirstFrame();
     }
     if (this.isSurfaceAvailableForRendering) {
-      this.registerInspectorTreeGetter();
       this.flutterEngine?.processPendingMessages();
     }
 
@@ -1184,8 +1129,6 @@ export class FlutterView implements HostVisibilityProvider {
 
     this.updateHostVisibility();
     this.flutterEngine?.updateHostVisibility();
-    // Report the initial status even when the window has not emitted a change.
-    this.reportWindowStatusToSplitView();
     hiTraceMeter.finishTrace("attachToFlutterEngine", 0);
   }
 
@@ -1214,7 +1157,6 @@ export class FlutterView implements HostVisibilityProvider {
       Log.d(TAG, "FlutterView not attached to an engine. Not detaching.");
       return;
     }
-    this.unregisterInspectorTreeGetter();
     if (this.isXComponentAttachedToEngine) {
       this.flutterEngine!!.getFlutterNapi().xComponentDetachFlutterEngine(this.id)
       this.isXComponentAttachedToEngine = false;
@@ -1321,7 +1263,6 @@ export class FlutterView implements HostVisibilityProvider {
       this.flutterEngine!!.getFlutterNapi().xComponentAttachFlutterEngine(this.id)
       this.isXComponentAttachedToEngine = true;
     }
-    this.registerInspectorTreeGetter();
     this.isSurfaceAvailableForRendering = true;
     this.flutterEngine?.getPlatformViewsController()?.attachToView(this);
     this.flutterEngine?.processPendingMessages();
@@ -1351,7 +1292,6 @@ export class FlutterView implements HostVisibilityProvider {
       return;
     }
     this.isSurfaceAvailableForRendering = false;
-    this.unregisterInspectorTreeGetter();
     if (this.isAttachedToFlutterEngine() && this.isXComponentAttachedToEngine) {
       this.flutterEngine!!.getFlutterNapi().xComponentDetachFlutterEngine(this.id)
       this.isXComponentAttachedToEngine = false;
@@ -1360,41 +1300,6 @@ export class FlutterView implements HostVisibilityProvider {
     if (surfaceLifecycleToken == this.activeSurfaceLifecycleToken) {
       this.activeSurfaceLifecycleToken = 0;
     }
-  }
-
-  /**
-   * Registers the inspector tree getter with ArkUI (systems >= 26.1.0) so the
-   * Flutter semantics tree is merged into DevEco Inspector / getInspectorTree()
-   * output. Below 26.1.0 the native side logs one warning and inspector
-   * reporting stays disabled. Called from the XComponent onLoad path.
-   */
-  private registerInspectorTreeGetter(): void {
-    if (!this.isAttachedToFlutterEngine()) {
-      return;
-    }
-    this.unregisterInspectorTreeGetter();
-    if (this.uiContext === undefined) {
-      this.uiContext = this.tryGetUIContext();
-    }
-    const frameNode: FrameNode | undefined = this.uiContext?.getFrameNodeById(this.id) ?? undefined;
-    if (frameNode === undefined) {
-      Log.w(TAG, 'registerInspectorTreeGetter: FrameNode ' + this.id + ' not found');
-      return;
-    }
-    this.inspectorFrameNode = frameNode;
-    this.flutterEngine!!.getFlutterNapi().registerInspectorTreeGetter(frameNode);
-  }
-
-  /**
-   * Unregisters the inspector tree getter registered by
-   * {@link registerInspectorTreeGetter}. Called from the XComponent onDestroy path.
-   */
-  private unregisterInspectorTreeGetter(): void {
-    if (this.inspectorFrameNode === undefined) {
-      return;
-    }
-    this.flutterEngine?.getFlutterNapi().unregisterInspectorTreeGetter(this.inspectorFrameNode);
-    this.inspectorFrameNode = undefined;
   }
 
   /**

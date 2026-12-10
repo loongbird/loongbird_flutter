@@ -38,7 +38,6 @@ import 'page_storage.dart';
 import 'primary_scroll_controller.dart';
 import 'restoration.dart';
 import 'scroll_controller.dart';
-import 'split_view_manager.dart';
 import 'transitions.dart';
 
 // Examples can assume:
@@ -1182,18 +1181,6 @@ class _ModalScope<T> extends StatefulWidget {
 }
 
 class _ModalScopeState<T> extends State<_ModalScope<T>> {
-  /// Whether the flex overflow adaptation feature is enabled.
-  ///
-  /// Defaults to `true`. To disable, pass
-  /// `--dart-define=ENABLE_FLEX_OVERFLOW=false` at compile time.
-  static const bool _kEnableFlexOverflow = bool.fromEnvironment(
-    'ENABLE_FLEX_OVERFLOW',
-    defaultValue: true,
-  );
-
-  // Whether the flex overflow switch status has been logged at startup.
-  static bool _overflowSwitchLogged = false;
-
   // We cache the result of calling the route's buildPage, and clear the cache
   // whenever the dependencies change. This implements the contract described in
   // the documentation for buildPage, namely that it gets called once, unless
@@ -1276,17 +1263,16 @@ class _ModalScopeState<T> extends State<_ModalScope<T>> {
   // and route.offstage.
   void _routeSetState(VoidCallback fn) {
     if (widget.route.isCurrent && !_shouldIgnoreFocusRequest && _shouldRequestFocus) {
-      if (SplitViewManager().isSplitViewEnabled) {
-        // Redirect focus to the pre-popup location captured when the outermost
-        // popup was pushed. Popup-to-popup transitions use default focus.
-        if (widget.route is! PopupRoute) {
-          final FocusScopeNode? popupPreviousScope = widget.route.navigator
-              ?.getPopupPreviousFocusScope();
-          if (popupPreviousScope != null) {
-            popupPreviousScope.requestFocus();
-            setState(fn);
-            return;
-          }
+      // In split-view mode, redirect focus to the pre-popup location captured
+      // when the outermost popup was pushed. Only redirect when this route is
+      // NOT itself a PopupRoute (popup-to-popup transitions use default focus).
+      if (widget.route is! PopupRoute) {
+        final FocusScopeNode? popupPreviousScope = widget.route.navigator
+            ?.getPopupPreviousFocusScope();
+        if (popupPreviousScope != null) {
+          popupPreviousScope.requestFocus();
+          setState(fn);
+          return;
         }
       }
       widget.route.navigator!.focusNode.enclosingScope?.setFirstFocus(focusScopeNode);
@@ -1296,11 +1282,8 @@ class _ModalScopeState<T> extends State<_ModalScope<T>> {
 
   @override
   Widget build(BuildContext context) {
-    if (SplitViewManager().isSplitViewEnabled) {
-      focusScopeNode.skipTraversal = widget.route._shouldSkipSplitViewFocusTraversal;
-    } else {
-      focusScopeNode.skipTraversal = !widget.route.isCurrent;
-    }
+    // Only top most route can participate in focus traversal.
+    focusScopeNode.skipTraversal = !widget.route.isCurrent;
     return AnimatedBuilder(
       animation: widget.route.restorationScopeId,
       builder: (BuildContext context, Widget? child) {
@@ -1357,42 +1340,11 @@ class _ModalScopeState<T> extends State<_ModalScope<T>> {
                             key: widget.route._subtreeKey, // immutable
                             child: Builder(
                               builder: (BuildContext context) {
-                                final Widget pageContent = widget.route.buildPage(
+                                return widget.route.buildPage(
                                   context,
                                   widget.route.animation!,
                                   widget.route.secondaryAnimation!,
                                 );
-                                // OHOS: Wrap route content in AutoFitScale so
-                                // that vertical overflow is resolved by local
-                                // scaling. The wrapper is present in both debug
-                                // and release builds to keep the widget tree
-                                // identical; debug mode detects overflow without
-                                // scaling (stripes remain visible), release mode
-                                // applies the full two-stage layout + paint.
-                                // Disable with --dart-define=ENABLE_FLEX_OVERFLOW=false.
-                                final isOhosFlexOverflowPlatform =
-                                    defaultTargetPlatform == TargetPlatform.ohos;
-                                if (isOhosFlexOverflowPlatform && !_overflowSwitchLogged) {
-                                  _overflowSwitchLogged = true;
-                                  debugPrint(
-                                    'AutoFitScale: ENABLE_FLEX_OVERFLOW=${_kEnableFlexOverflow ? 'true' : 'false'} '
-                                    '(mode=${kDebugMode
-                                        ? 'debug'
-                                        : kProfileMode
-                                        ? 'profile'
-                                        : 'release'}, '
-                                    'scale applies in release only)',
-                                  );
-                                }
-                                if (isOhosFlexOverflowPlatform && _kEnableFlexOverflow) {
-                                  return AutoFitScale(
-                                    debugLabel:
-                                        widget.route.settings.name ??
-                                        pageContent.runtimeType.toString(),
-                                    child: pageContent,
-                                  );
-                                }
-                                return pageContent;
                               },
                             ),
                           ),
@@ -1811,17 +1763,6 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (SplitViewManager().isSplitViewEnabled) {
-      // Do not animate these routes as if one were covering the other in a
-      // single pane. PopupRoute keeps buildTransitions: CupertinoModalPopup
-      // puts Align.bottomCenter there, which is layout, not a cover animation.
-      final NavigatorState? navigatorState = navigator;
-      if (navigatorState != null &&
-          this is! PopupRoute &&
-          navigatorSuppressesSplitTransition(navigatorState, this)) {
-        return child;
-      }
-    }
     if (receivedTransition == null || secondaryAnimation.isDismissed) {
       return buildTransitions(context, animation, secondaryAnimation, child);
     }
@@ -2385,29 +2326,6 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
     super.didPopNext(nextRoute);
     changedInternalState();
     _maybeDispatchNavigationNotification();
-  }
-
-  /// Whether focus traversal skips this route's [FocusScope] in split view.
-  ///
-  /// Only called when the navigator has a split-view policy. Hidden routes and
-  /// panes covered by a popup are skipped. The current popup remains eligible.
-  bool get _shouldSkipSplitViewFocusTraversal {
-    if (!splitViewRouteIsShown(this)) {
-      return true;
-    }
-    if (this is PopupRoute) {
-      return false;
-    }
-    return navigatorSplitViewPopupCoversPanes(navigator!);
-  }
-
-  /// Updates the mounted focus scope for the current split-view layout.
-  ///
-  /// A popup can change traversal eligibility without changing [Route.isCurrent]
-  /// on the route in the opposite pane. Update its scope without a rebuild.
-  @internal
-  void applySplitViewSkipTraversal() {
-    _scopeKey.currentState?.focusScopeNode.skipTraversal = _shouldSkipSplitViewFocusTraversal;
   }
 
   @override

@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Copyright (c) 2026 Huawei Device Co., Ltd. All rights reserved.
  * Use of this source code is governed by a BSD-style license that can be
  * found in the LICENSE_HW file.
@@ -16,7 +16,6 @@ import { DialogWindowCreationRequest, PopupWindowCreationRequest,
 import { NO_PARENT_VIEW_ID } from '../../../../../../main/ets/embedding/ohos/windowing/WindowingUtils';
 import { FlutterView } from '../../../../../../main/ets/view/FlutterView';
 import FlutterEngine from '../../../../../../main/ets/embedding/engine/FlutterEngine';
-import Any from '../../../../../../main/ets/plugin/common/Any';
 
 /** Waits for pending microtasks/promises (attach chains are async). */
 export function sleep(time: number): Promise<void> {
@@ -35,7 +34,7 @@ function preferredSizeOf(width: number, height: number): WindowSizeRequest {
   return preferred;
 }
 
-/** Mutable init shape for the (readonly) request wrappers —the copy ctors
+/** Mutable init shape for the (readonly) request wrappers — the copy ctors
  * read these field names (ArkTS: no object literals). */
 class WindowRequestInit {
   preferredSize: WindowSizeRequest = new WindowSizeRequest();
@@ -91,7 +90,7 @@ export class FakeRect {
 /** window.WindowProperties fake carrying just windowRect + drawableRect. */
 export class FakeWindowProperties {
   /** Invalid display id: the size funnel's display lookup throws on it and
-   * falls back to scale 1.0 —deterministic in UT regardless of device. */
+   * falls back to scale 1.0 — deterministic in UT regardless of device. */
   displayId: number = -1;
   windowRect: window.Rect = new FakeRect(0, 0, 1000, 800) as ESObject as window.Rect;
   drawableRect: window.Rect = new FakeRect(0, 0, 1000, 800) as ESObject as window.Rect;
@@ -203,7 +202,7 @@ export class FakeWindow {
   }
 
   /** WMS applying a resize: the OUTER frame takes the new size while the
-   * simulated decoration inset (windowRect −drawableRect) is kept —a real
+   * simulated decoration inset (windowRect − drawableRect) is kept — a real
    * window's properties reflect the change (fireParentResize models the
    * same for parent resizes). The funnel's skip-if-already-at-target check
    * needs this: a props-static fake would swallow every second resize. */
@@ -377,7 +376,7 @@ export class FakeWindow {
     return Promise.resolve();
   }
 
-  /** setResizeByDragEnabled(enabled, callback) recording —the fixed-window
+  /** setResizeByDragEnabled(enabled, callback) recording — the fixed-window
    * border-drag switch. Callback left uninvoked (err.code check is the
    * production probe). */
   resizeByDragCalls: Array<boolean> = new Array<boolean>();
@@ -572,19 +571,14 @@ export class FakeFlutterView {
   attachCalls: number = 0;
   detachCalls: number = 0;
   detachThrows: boolean = false;
-  /** Parent engine surfaced via getFlutterEngine (null →"no engine"). */
-  engine: FakeEngineForHost | null = null;
-  /** Context surfaced via getContext (constructor context for new views). */
-  contextValue: common.Context = getContext() as common.Context;
 
   isAttachedToFlutterEngine(): boolean {
     return this.attached;
   }
 
-  attachToFlutterEngine(engine: Any): void {
+  attachToFlutterEngine(engine: FlutterEngine): void {
     this.attachCalls += 1;
     this.attached = true;
-    this.engine = engine as FakeEngineForHost;
   }
 
   detachFromFlutterEngine(): void {
@@ -593,35 +587,6 @@ export class FakeFlutterView {
       throw new Error('detach-throws');
     }
     this.attached = false;
-  }
-
-  getContext(): common.Context {
-    return this.contextValue;
-  }
-
-  getFlutterEngine(): FakeEngineForHost | null {
-    return this.engine;
-  }
-}
-
-/** TextInputChannel fake: text-input handler save/restore bookkeeping. */
-export class FakeTextInputChannelForHost {
-  /** Current handler (the field the embedding reads before re-attach). */
-  textInputMethodHandler: Any = null;
-  setCalls: number = 0;
-
-  setTextInputMethodHandler(handler: Any): void {
-    this.setCalls += 1;
-    this.textInputMethodHandler = handler;
-  }
-}
-
-/** FlutterEngine fake for host viewAttachEngine paths: text channel only. */
-export class FakeEngineForHost {
-  textChannel: FakeTextInputChannelForHost = new FakeTextInputChannelForHost();
-
-  getTextInputChannel(): FakeTextInputChannelForHost {
-    return this.textChannel;
   }
 }
 
@@ -638,10 +603,10 @@ export class FakeHostContext implements WindowHostContext {
   deletedAbilities: Array<number> = new Array<number>();
   deletedViews: Array<string> = new Array<string>();
   flutterViews: Map<string, FlutterView> = new Map<string, FlutterView>();
-  /** getHostWindowByView() source: view-id string →host (each host carries
+  /** getHostWindowByView() source: view-id string → host (each host carries
    * its own OS-window handle, so tests seed hosts, not bare windows). */
   hosts: Map<string, FlutterWindowHost> = new Map<string, FlutterWindowHost>();
-  /** getAbilityByView() source: view-id string →backing UIAbility. */
+  /** getAbilityByView() source: view-id string → backing UIAbility. */
   abilities: Map<string, UIAbility> = new Map<string, UIAbility>();
 
   getWindowStage(ability: UIAbility): window.WindowStage | undefined {

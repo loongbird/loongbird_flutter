@@ -189,16 +189,6 @@ class View extends StatefulWidget {
     return result!;
   }
 
-  /// Overrides the [FlutterView] that [View.of] and [View.maybeOf] return within
-  /// [child].
-  ///
-  /// This changes view lookup without creating a native view or changing the
-  /// rendering target.
-  @internal
-  static Widget wrapScope({required FlutterView view, required Widget child}) {
-    return _ViewScope(view: view, child: child);
-  }
-
   /// Returns the [PipelineOwner] parent to which a child [View] should attach
   /// its [PipelineOwner] to.
   ///
@@ -484,12 +474,7 @@ class _RawViewElement extends RenderTreeRootElement {
   }
 
   void _handleSemanticsUpdate(SemanticsUpdate update) {
-    final FlutterView view = (widget as _RawViewInternal).view;
-    final SemanticsOwner? semanticsOwner = _effectivePipelineOwner.semanticsOwner;
-    if (semanticsOwner != null) {
-      SemanticsBinding.instance.sendOhosSemanticsAttributes(view.viewId, semanticsOwner);
-    }
-    view.updateSemantics(update);
+    (widget as _RawViewInternal).view.updateSemantics(update);
   }
 
   @override

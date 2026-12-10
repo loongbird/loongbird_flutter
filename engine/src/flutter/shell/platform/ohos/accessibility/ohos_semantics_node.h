@@ -87,10 +87,6 @@ struct SemanticsNodeExtend : flutter::SemanticsNode {
   uint32_t parentId = 0;
 
   std::string contentString = "";
-  // A11y automation-test attributes (reported via OHOS Inspector `$attrs`).
-  // NaN / -1 mean "not set".
-  double fontSize = std::nan("");
-  int64_t backgroundColor = -1;
   ArkUI_AccessibilityElementInfo* elementInfoOHOS = nullptr;
   const char* componentType = OHWidgetName::kOtherWidgetName;
   std::vector<ArkUI_AccessibleAction> ohActions;

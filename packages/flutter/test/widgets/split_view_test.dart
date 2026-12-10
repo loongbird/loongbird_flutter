@@ -4,8 +4,6 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/src/services/orientation_change_notifier.dart';
-import 'package:flutter/src/services/split_view_config_loader.dart';
 import 'package:flutter/src/widgets/split_view_config.dart';
 import 'package:flutter/src/widgets/split_view_manager.dart';
 import 'package:flutter/widgets.dart';
@@ -140,16 +138,6 @@ void main() {
       expect(config.fullScreenPages, isEmpty);
       expect(config.enableReducedContainerSize, isTrue);
       expect(config.supportLandscapeFullscreen, isTrue);
-      expect(config.isShoppingMode, isFalse);
-      expect(config.relatedPage, isNull);
-      expect(config.disablePlaceholder, isFalse);
-      expect(config.disableDivider, isFalse);
-      expect(config.drawableRectHook, isFalse);
-      expect(config.enableInSplitScreen, isFalse);
-      expect(config.isDraggableFor(square: false), isFalse);
-      expect(config.isDraggableFor(square: true), isFalse);
-      expect(config.isTransPageName('/x'), isFalse);
-      expect(config.matchesPagePair('/a', '/b'), isFalse);
     });
 
     test('setters update values correctly', () {
@@ -206,12 +194,6 @@ void main() {
       expect(config.fullScreenPages, isEmpty);
       expect(config.enableReducedContainerSize, isTrue);
       expect(config.supportLandscapeFullscreen, isTrue);
-      expect(config.isShoppingMode, isFalse);
-      expect(config.relatedPage, isNull);
-      expect(config.disablePlaceholder, isFalse);
-      expect(config.disableDivider, isFalse);
-      expect(config.drawableRectHook, isFalse);
-      expect(config.enableInSplitScreen, isFalse);
     });
   });
 
@@ -223,7 +205,6 @@ void main() {
       // reset() intentionally does NOT clear realHomePage (it is set by the
       // app layer), so clear it explicitly for test isolation.
       SplitViewManager().setRealHomePage(null);
-      SplitViewManager().setWindowStatus(false);
     });
 
     test('defaults are all false', () {
@@ -231,7 +212,6 @@ void main() {
       expect(manager.isSplitViewActive, isFalse);
       expect(manager.isForceFullscreen, isFalse);
       expect(manager.isForcedLandscape, isFalse);
-      expect(manager.isSystemSplitScreen, isFalse);
       expect(manager.realHomePage, isNull);
     });
 
@@ -276,25 +256,6 @@ void main() {
       expect(manager.isForcedLandscape, isTrue);
     });
 
-    test('setWindowStatus notifies listeners only when the value changes', () {
-      final manager = SplitViewManager();
-      var notified = 0;
-      void listener() => notified++;
-      manager.addListener(listener);
-      addTearDown(() => manager.removeListener(listener));
-
-      manager.setWindowStatus(false);
-      expect(notified, 0);
-      manager.setWindowStatus(true);
-      expect(notified, 1);
-      expect(manager.isSystemSplitScreen, isTrue);
-      manager.setWindowStatus(true);
-      expect(notified, 1);
-      manager.setWindowStatus(false);
-      expect(notified, 2);
-      expect(manager.isSystemSplitScreen, isFalse);
-    });
-
     test('setRealHomePage updates value', () {
       final manager = SplitViewManager();
       manager.setRealHomePage('/home');
@@ -307,7 +268,6 @@ void main() {
       manager.setSplitViewActive(true);
       manager.setForceFullscreen(true);
       manager.setLandscapeFullscreen(true);
-      manager.setWindowStatus(true);
 
       manager.reset();
       expect(manager.isSplitViewActive, isFalse);
@@ -315,8 +275,6 @@ void main() {
       expect(manager.isForcedLandscape, isFalse);
       // realHomePage is NOT reset by reset() — it's determined by app layer.
       expect(manager.realHomePage, '/home');
-      // Native window status is independent of navigator reset.
-      expect(manager.isSystemSplitScreen, isTrue);
     });
 
     test('initDefaultPlaceholderBuilder creates a builder', () {
@@ -338,13 +296,13 @@ void main() {
       addTearDown(_resetSplitViewSingletons);
 
       _configureSplitView();
-      expect(SplitViewConfig().isEnabled, isTrue);
+      expect(SplitViewNavigatorPolicy.isSplitViewEnabled, isTrue);
 
       _configureSplitView(enableWideWindowSplit: false);
-      expect(SplitViewConfig().isEnabled, isFalse);
+      expect(SplitViewNavigatorPolicy.isSplitViewEnabled, isFalse);
 
       _configureSplitView(enableSquareWindowSplit: true);
-      expect(SplitViewConfig().isEnabled, isTrue);
+      expect(SplitViewNavigatorPolicy.isSplitViewEnabled, isTrue);
     });
 
     testWidgets('split view activates on wide screen', (WidgetTester tester) async {
@@ -365,164 +323,146 @@ void main() {
       expect(SplitViewManager().isSplitViewActive, isTrue);
     }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'split view does NOT activate on narrow screen',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home', screenSize: const Size(400, 800));
+    testWidgets('split view does NOT activate on narrow screen', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home', screenSize: const Size(400, 800));
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail': (BuildContext context) => _buildPage('Detail'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(SplitViewManager().isSplitViewActive, isFalse);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      expect(SplitViewManager().isSplitViewActive, isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'split view does NOT activate on non-ohos platform',
-      (WidgetTester tester) async {
-        _configureSplitView();
-        SplitViewManager().reset();
-        SplitViewManager().initDefaultPlaceholderBuilder();
-        addTearDown(_resetSplitViewSingletons);
+    testWidgets('split view does NOT activate on non-ohos platform', (WidgetTester tester) async {
+      _configureSplitView();
+      SplitViewManager().reset();
+      SplitViewManager().initDefaultPlaceholderBuilder();
+      addTearDown(_resetSplitViewSingletons);
 
-        tester.view.physicalSize = const Size(1200, 900) * tester.view.devicePixelRatio;
-        addTearDown(tester.view.reset);
+      tester.view.physicalSize = const Size(1200, 900) * tester.view.devicePixelRatio;
+      addTearDown(tester.view.reset);
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{'/home': (BuildContext context) => _buildPage('Home')},
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{'/home': (BuildContext context) => _buildPage('Home')},
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(SplitViewManager().isSplitViewActive, isFalse);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
-    );
+      expect(SplitViewManager().isSplitViewActive, isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-    testWidgets(
-      'home page is preserved on left when detail is pushed',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home');
+    testWidgets('home page is preserved on left when detail is pushed', (
+      WidgetTester tester,
+    ) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home');
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail': (BuildContext context) => _buildPage('Detail'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        // Home page should be visible.
-        expect(find.text('Page Home'), findsOneWidget);
+      // Home page should be visible.
+      expect(find.text('Page Home'), findsOneWidget);
 
-        // Push detail page from home.
-        final BuildContext homeContext = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext, '/detail');
-        await tester.pumpAndSettle();
+      // Push detail page from home.
+      final BuildContext homeContext = tester.element(find.text('Page Home'));
+      Navigator.pushNamed(homeContext, '/detail');
+      await tester.pumpAndSettle();
 
-        // Both home and detail should be visible in split view.
-        expect(find.text('Page Home'), findsOneWidget);
-        expect(find.text('Page Detail'), findsOneWidget);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      // Both home and detail should be visible in split view.
+      expect(find.text('Page Home'), findsOneWidget);
+      expect(find.text('Page Detail'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'pushing from home clears previous detail pages',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home');
+    testWidgets('pushing from home clears previous detail pages', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home');
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail1': (BuildContext context) => _buildPage('Detail1'),
-              '/detail2': (BuildContext context) => _buildPage('Detail2'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail1': (BuildContext context) => _buildPage('Detail1'),
+            '/detail2': (BuildContext context) => _buildPage('Detail2'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        // Push detail1 from home.
-        final BuildContext homeContext = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext, '/detail1');
-        await tester.pumpAndSettle();
-        expect(find.text('Page Detail1'), findsOneWidget);
+      // Push detail1 from home.
+      final BuildContext homeContext = tester.element(find.text('Page Home'));
+      Navigator.pushNamed(homeContext, '/detail1');
+      await tester.pumpAndSettle();
+      expect(find.text('Page Detail1'), findsOneWidget);
 
-        // Push detail2 from home — should clear detail1.
-        final BuildContext homeContext2 = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext2, '/detail2');
-        await tester.pumpAndSettle();
+      // Push detail2 from home — should clear detail1.
+      final BuildContext homeContext2 = tester.element(find.text('Page Home'));
+      Navigator.pushNamed(homeContext2, '/detail2');
+      await tester.pumpAndSettle();
 
-        // Detail1 should be replaced by Detail2.
-        expect(find.text('Page Detail1'), findsNothing);
-        expect(find.text('Page Detail2'), findsOneWidget);
-        // Home should still be visible.
-        expect(find.text('Page Home'), findsOneWidget);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      // Detail1 should be replaced by Detail2.
+      expect(find.text('Page Detail1'), findsNothing);
+      expect(find.text('Page Detail2'), findsOneWidget);
+      // Home should still be visible.
+      expect(find.text('Page Home'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'pop from home page is blocked in split view',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home');
+    testWidgets('pop from home page is blocked in split view', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home');
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail': (BuildContext context) => _buildPage('Detail'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        final BuildContext homeContext = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext, '/detail');
-        await tester.pumpAndSettle();
+      final BuildContext homeContext = tester.element(find.text('Page Home'));
+      Navigator.pushNamed(homeContext, '/detail');
+      await tester.pumpAndSettle();
 
-        expect(find.text('Page Detail'), findsOneWidget);
+      expect(find.text('Page Detail'), findsOneWidget);
 
-        // Pop the detail page from detail context.
-        final BuildContext detailContext = tester.element(find.text('Page Detail'));
-        final bool poppedDetail = await Navigator.maybePop(detailContext);
-        await tester.pumpAndSettle();
+      // Pop the detail page from detail context.
+      final BuildContext detailContext = tester.element(find.text('Page Detail'));
+      final bool poppedDetail = await Navigator.maybePop(detailContext);
+      await tester.pumpAndSettle();
 
-        // Detail should be popped, home should remain.
-        expect(poppedDetail, isTrue);
-        expect(find.text('Page Detail'), findsNothing);
-        expect(find.text('Page Home'), findsOneWidget);
+      // Detail should be popped, home should remain.
+      expect(poppedDetail, isTrue);
+      expect(find.text('Page Detail'), findsNothing);
+      expect(find.text('Page Home'), findsOneWidget);
 
-        // Now only home page remains. maybePop should bubble up (return false)
-        // because the home page must remain visible on the left side.
-        final BuildContext homeContext2 = tester.element(find.text('Page Home'));
-        final bool poppedHome = await Navigator.maybePop(homeContext2);
-        await tester.pumpAndSettle();
+      // Now only home page remains. maybePop should bubble up (return false)
+      // because the home page must remain visible on the left side.
+      final BuildContext homeContext2 = tester.element(find.text('Page Home'));
+      final bool poppedHome = await Navigator.maybePop(homeContext2);
+      await tester.pumpAndSettle();
 
-        // Pop should be blocked (home page should not pop).
-        expect(poppedHome, isFalse);
-        // Home should still be visible.
-        expect(find.text('Page Home'), findsOneWidget);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      // Pop should be blocked (home page should not pop).
+      expect(poppedHome, isFalse);
+      // Home should still be visible.
+      expect(find.text('Page Home'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
     testWidgets('pop from detail page works normally', (WidgetTester tester) async {
       _setupSplitViewEnvironment(tester, homePage: '/home');
@@ -555,195 +495,173 @@ void main() {
       expect(find.text('Page Home'), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'force fullscreen route disables split view visibility',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(
-          tester,
-          homePage: '/home',
-          fullScreenPages: <String>['/fullscreen'],
-        );
+    testWidgets('force fullscreen route disables split view visibility', (
+      WidgetTester tester,
+    ) async {
+      _setupSplitViewEnvironment(
+        tester,
+        homePage: '/home',
+        fullScreenPages: <String>['/fullscreen'],
+      );
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/fullscreen': (BuildContext context) => _buildPage('Fullscreen'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/fullscreen': (BuildContext context) => _buildPage('Fullscreen'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(SplitViewManager().isForceFullscreen, isFalse);
+      expect(SplitViewManager().isForceFullscreen, isFalse);
 
-        final BuildContext homeContext = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext, '/fullscreen');
-        await tester.pumpAndSettle();
+      final BuildContext homeContext = tester.element(find.text('Page Home'));
+      Navigator.pushNamed(homeContext, '/fullscreen');
+      await tester.pumpAndSettle();
 
-        // After pushing a fullscreen route, force fullscreen should be true.
-        expect(SplitViewManager().isForceFullscreen, isTrue);
-        expect(find.text('Page Fullscreen'), findsOneWidget);
-        // Home page should be hidden — fullscreen route covers the entire screen.
-        expect(find.text('Page Home'), findsNothing);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      // After pushing a fullscreen route, force fullscreen should be true.
+      expect(SplitViewManager().isForceFullscreen, isTrue);
+      expect(find.text('Page Fullscreen'), findsOneWidget);
+      // Home page should be hidden — fullscreen route covers the entire screen.
+      expect(find.text('Page Home'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'pushing new home page from detail clears entire stack',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home');
+    testWidgets('pushing new home page from detail clears entire stack', (
+      WidgetTester tester,
+    ) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home');
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail': (BuildContext context) => _buildPage('Detail'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        final BuildContext homeContext = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext, '/detail');
-        await tester.pumpAndSettle();
+      final BuildContext homeContext = tester.element(find.text('Page Home'));
+      Navigator.pushNamed(homeContext, '/detail');
+      await tester.pumpAndSettle();
 
-        expect(find.text('Page Detail'), findsOneWidget);
+      expect(find.text('Page Detail'), findsOneWidget);
 
-        // Push home page again from detail context.
-        final BuildContext detailContext = tester.element(find.text('Page Detail'));
-        Navigator.pushNamed(detailContext, '/home');
-        await tester.pumpAndSettle();
+      // Push home page again from detail context.
+      final BuildContext detailContext = tester.element(find.text('Page Detail'));
+      Navigator.pushNamed(detailContext, '/home');
+      await tester.pumpAndSettle();
 
-        // Should show only home page (stack was cleared).
-        expect(find.text('Page Home'), findsOneWidget);
-        expect(find.text('Page Detail'), findsNothing);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      // Should show only home page (stack was cleared).
+      expect(find.text('Page Home'), findsOneWidget);
+      expect(find.text('Page Detail'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'placeholder is shown on right when no detail page',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home');
+    testWidgets('placeholder is shown on right when no detail page', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home');
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail': (BuildContext context) => _buildPage('Detail'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        // Home page should be visible on the left.
-        expect(find.text('Page Home'), findsOneWidget);
-        // No detail page should be visible.
-        expect(find.text('Page Detail'), findsNothing);
-        // Placeholder (default ColoredBox with 0xFFf1f3f5) should be rendered.
-        expect(
-          find.byWidgetPredicate(
-            (Widget w) => w is ColoredBox && w.color == const Color(0xFFf1f3f5),
-          ),
-          findsWidgets,
-        );
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      // Home page should be visible on the left.
+      expect(find.text('Page Home'), findsOneWidget);
+      // No detail page should be visible.
+      expect(find.text('Page Detail'), findsNothing);
+      // Placeholder (default ColoredBox with 0xFFf1f3f5) should be rendered.
+      expect(
+        find.byWidgetPredicate((Widget w) => w is ColoredBox && w.color == const Color(0xFFf1f3f5)),
+        findsWidgets,
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'placeholder shows app icon when icon data is set',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home');
+    testWidgets('placeholder shows app icon when icon data is set', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home');
 
-        // Inject a small 1x1 transparent PNG as placeholder icon data.
-        const testIconBase64 =
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-        SplitViewConfig().setPlaceholderIconData(testIconBase64);
-        // Re-initialize the placeholder builder so it picks up the new icon.
-        SplitViewManager().initDefaultPlaceholderBuilder();
+      // Inject a small 1x1 transparent PNG as placeholder icon data.
+      const testIconBase64 =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      SplitViewConfig().setPlaceholderIconData(testIconBase64);
+      // Re-initialize the placeholder builder so it picks up the new icon.
+      SplitViewManager().initDefaultPlaceholderBuilder();
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail': (BuildContext context) => _buildPage('Detail'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        // Home page should be visible on the left.
-        expect(find.text('Page Home'), findsOneWidget);
-        // Placeholder should contain an Image widget (from Image.memory).
-        expect(find.byType(Image), findsWidgets);
-        // The Image (placeholder icon) should be positioned on the right half
-        // of the screen, not on the left where the home page is.
-        final double screenWidth = tester.view.physicalSize.width / tester.view.devicePixelRatio;
-        final Offset imageCenter = tester.getCenter(find.byType(Image).first);
-        expect(imageCenter.dx, greaterThan(screenWidth / 2));
-        // The icon should be displayed at a fixed 48x48 logical pixels.
-        final Size imageSize = tester.getSize(find.byType(Image).first);
-        expect(imageSize.width, closeTo(48, 1));
-        expect(imageSize.height, closeTo(48, 1));
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      // Home page should be visible on the left.
+      expect(find.text('Page Home'), findsOneWidget);
+      // Placeholder should contain an Image widget (from Image.memory).
+      expect(find.byType(Image), findsWidgets);
+      // The Image (placeholder icon) should be positioned on the right half
+      // of the screen, not on the left where the home page is.
+      final double screenWidth = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      final Offset imageCenter = tester.getCenter(find.byType(Image).first);
+      expect(imageCenter.dx, greaterThan(screenWidth / 2));
+      // The icon should be displayed at a fixed 48x48 logical pixels.
+      final Size imageSize = tester.getSize(find.byType(Image).first);
+      expect(imageSize.width, closeTo(48, 1));
+      expect(imageSize.height, closeTo(48, 1));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'square window split activates on near-square screen',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(
-          tester,
-          homePage: '/home',
-          enableWideWindowSplit: false,
-          enableSquareWindowSplit: true,
-          screenSize: const Size(700, 680),
-        );
+    testWidgets('square window split activates on near-square screen', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(
+        tester,
+        homePage: '/home',
+        enableWideWindowSplit: false,
+        enableSquareWindowSplit: true,
+        screenSize: const Size(700, 680),
+      );
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail': (BuildContext context) => _buildPage('Detail'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(SplitViewManager().isSplitViewActive, isTrue);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      expect(SplitViewManager().isSplitViewActive, isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'square window split does NOT activate when disabled',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(
-          tester,
-          homePage: '/home',
-          enableWideWindowSplit: false,
-          screenSize: const Size(700, 680),
-        );
+    testWidgets('square window split does NOT activate when disabled', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(
+        tester,
+        homePage: '/home',
+        enableWideWindowSplit: false,
+        screenSize: const Size(700, 680),
+      );
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{'/home': (BuildContext context) => _buildPage('Home')},
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{'/home': (BuildContext context) => _buildPage('Home')},
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(SplitViewManager().isSplitViewActive, isFalse);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      expect(SplitViewManager().isSplitViewActive, isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
     testWidgets('forced landscape disables split view', (WidgetTester tester) async {
       _setupSplitViewEnvironment(tester, homePage: '/home');
@@ -774,117 +692,71 @@ void main() {
       expect(homeBoxAfter.size.width, closeTo(screenWidth, screenWidth * 0.1));
     }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'canPop returns false when only home page remains',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home');
+    testWidgets('canPop returns false when only home page remains', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home');
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/detail': (BuildContext context) => _buildPage('Detail'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        final NavigatorState navigator = tester.state(find.byType(Navigator));
-        expect(navigator.canPop(), isFalse);
+      final NavigatorState navigator = tester.state(find.byType(Navigator));
+      expect(navigator.canPop(), isFalse);
 
-        final BuildContext homeContext = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext, '/detail');
-        await tester.pumpAndSettle();
+      final BuildContext homeContext = tester.element(find.text('Page Home'));
+      Navigator.pushNamed(homeContext, '/detail');
+      await tester.pumpAndSettle();
 
-        expect(navigator.canPop(), isTrue);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      expect(navigator.canPop(), isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
 
-    testWidgets(
-      'multiple pushes and pops maintain home on left',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/home');
+    testWidgets('multiple pushes and pops maintain home on left', (WidgetTester tester) async {
+      _setupSplitViewEnvironment(tester, homePage: '/home');
 
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/home',
-            routes: <String, WidgetBuilder>{
-              '/home': (BuildContext context) => _buildPage('Home'),
-              '/d1': (BuildContext context) => _buildPage('D1'),
-              '/d2': (BuildContext context) => _buildPage('D2'),
-              '/d3': (BuildContext context) => _buildPage('D3'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildSplitViewApp(
+          initialRoute: '/home',
+          routes: <String, WidgetBuilder>{
+            '/home': (BuildContext context) => _buildPage('Home'),
+            '/d1': (BuildContext context) => _buildPage('D1'),
+            '/d2': (BuildContext context) => _buildPage('D2'),
+            '/d3': (BuildContext context) => _buildPage('D3'),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        // Push d1 from home.
-        final BuildContext homeContext = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext, '/d1');
-        await tester.pumpAndSettle();
-        expect(find.text('Page Home'), findsOneWidget);
-        expect(find.text('Page D1'), findsOneWidget);
+      // Push d1 from home.
+      final BuildContext homeContext = tester.element(find.text('Page Home'));
+      Navigator.pushNamed(homeContext, '/d1');
+      await tester.pumpAndSettle();
+      expect(find.text('Page Home'), findsOneWidget);
+      expect(find.text('Page D1'), findsOneWidget);
 
-        // Push d2 from d1.
-        final BuildContext d1Context = tester.element(find.text('Page D1'));
-        Navigator.pushNamed(d1Context, '/d2');
-        await tester.pumpAndSettle();
-        expect(find.text('Page Home'), findsOneWidget);
-        expect(find.text('Page D2'), findsOneWidget);
-        expect(find.text('Page D1'), findsNothing);
+      // Push d2 from d1.
+      final BuildContext d1Context = tester.element(find.text('Page D1'));
+      Navigator.pushNamed(d1Context, '/d2');
+      await tester.pumpAndSettle();
+      expect(find.text('Page Home'), findsOneWidget);
+      expect(find.text('Page D2'), findsOneWidget);
+      expect(find.text('Page D1'), findsNothing);
 
-        // Pop d2 → should show d1 again.
-        final BuildContext d2Context = tester.element(find.text('Page D2'));
-        await Navigator.maybePop(d2Context);
-        await tester.pumpAndSettle();
-        expect(find.text('Page D1'), findsOneWidget);
-        expect(find.text('Page D2'), findsNothing);
+      // Pop d2 → should show d1 again.
+      final BuildContext d2Context = tester.element(find.text('Page D2'));
+      await Navigator.maybePop(d2Context);
+      await tester.pumpAndSettle();
+      expect(find.text('Page D1'), findsOneWidget);
+      expect(find.text('Page D2'), findsNothing);
 
-        // Home should still be visible throughout.
-        expect(find.text('Page Home'), findsOneWidget);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
-
-    testWidgets(
-      'splash and login stay on the left until home has been the current route',
-      (WidgetTester tester) async {
-        _setupSplitViewEnvironment(tester, homePage: '/');
-
-        await tester.pumpWidget(
-          _buildSplitViewApp(
-            initialRoute: '/splash',
-            routes: <String, WidgetBuilder>{
-              '/': (BuildContext context) => _buildPage('Home'),
-              '/splash': (BuildContext context) => _buildPage('Splash'),
-              '/login': (BuildContext context) => _buildPage('Login'),
-              '/detail': (BuildContext context) => _buildPage('Detail'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.getCenter(find.text('Page Splash')).dx, closeTo(300, 2));
-
-        final BuildContext splashContext = tester.element(find.text('Page Splash'));
-        Navigator.pushReplacementNamed(splashContext, '/login');
-        await tester.pumpAndSettle();
-        expect(tester.getCenter(find.text('Page Login')).dx, closeTo(300, 2));
-
-        final BuildContext loginContext = tester.element(find.text('Page Login'));
-        Navigator.pushNamedAndRemoveUntil(loginContext, '/', (Route<dynamic> route) => false);
-        await tester.pumpAndSettle();
-        expect(tester.getCenter(find.text('Page Home')).dx, closeTo(300, 2));
-
-        final BuildContext homeContext = tester.element(find.text('Page Home'));
-        Navigator.pushNamed(homeContext, '/detail');
-        await tester.pumpAndSettle();
-        expect(tester.getCenter(find.text('Page Home')).dx, closeTo(300, 2));
-        expect(tester.getCenter(find.text('Page Detail')).dx, closeTo(900, 2));
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.ohos),
-    );
+      // Home should still be visible throughout.
+      expect(find.text('Page Home'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
   });
 
   // ─── SplitViewConfigLoader tests ────────────────────────────────────────
@@ -1025,75 +897,6 @@ void main() {
       expect(SplitViewConfig().homePage, isNull);
       expect(SplitViewConfig().fullScreenPages, isEmpty);
     });
-
-    testWidgets('the app entering and leaving system split-screen updates the window status only', (
-      WidgetTester tester,
-    ) async {
-      addTearDown(() => SplitViewManager().setWindowStatus(false));
-      SplitViewConfigLoader().setupSystemChannel();
-      Future<void> send(String json) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/split_view_config_system',
-        const StringCodec().encodeMessage(json),
-        (ByteData? _) {},
-      );
-      await send('{"splitOptions":{"homePage":"/home","enableWideWindowSplit":true}}');
-      expect(SplitViewManager().isSystemSplitScreen, isFalse);
-
-      // The user drags the app into a system split-screen.
-      await send('{"windowStatus":{"isSystemSplitScreen":true}}');
-      expect(SplitViewManager().isSystemSplitScreen, isTrue);
-      expect(SplitViewConfigLoader().getRawConfig(), isNull);
-      // The window status is not configuration.
-      expect(SplitViewConfig().homePage, '/home');
-      expect(SplitViewConfig().enableWideWindowSplit, isTrue);
-
-      // And leaves it again.
-      await send('{"windowStatus":{"isSystemSplitScreen":false}}');
-      expect(SplitViewManager().isSystemSplitScreen, isFalse);
-      expect(SplitViewConfig().homePage, '/home');
-    });
-
-    testWidgets('an unusable window status is skipped and is not read as configuration', (
-      WidgetTester tester,
-    ) async {
-      addTearDown(() => SplitViewManager().setWindowStatus(false));
-      SplitViewConfigLoader().setupSystemChannel();
-      Future<void> send(String json) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/split_view_config_system',
-        const StringCodec().encodeMessage(json),
-        (ByteData? _) {},
-      );
-      await send('{"splitOptions":{"homePage":"/home","enableWideWindowSplit":true}}');
-
-      for (final status in <String>[
-        '{"windowStatus":{}}',
-        '{"windowStatus":{"isSystemSplitScreen":"yes"}}',
-        '{"windowStatus":true}',
-      ]) {
-        await send(status);
-        expect(SplitViewManager().isSystemSplitScreen, isFalse, reason: status);
-        expect(SplitViewConfigLoader().getRawConfig(), isNull, reason: status);
-        expect(SplitViewConfig().homePage, '/home', reason: status);
-        expect(SplitViewConfig().enableWideWindowSplit, isTrue, reason: status);
-      }
-    });
-
-    testWidgets('a message with a windowStatus key and other keys is still configuration', (
-      WidgetTester tester,
-    ) async {
-      addTearDown(() => SplitViewManager().setWindowStatus(false));
-      SplitViewConfigLoader().setupSystemChannel();
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/split_view_config_system',
-        const StringCodec().encodeMessage(
-          '{"windowStatus":{"isSystemSplitScreen":true},"splitOptions":{"homePage":"/shop"}}',
-        ),
-        (ByteData? _) {},
-      );
-
-      expect(SplitViewConfig().homePage, '/shop');
-      expect(SplitViewManager().isSystemSplitScreen, isFalse);
-    });
   });
 
   // ─── OrientationChangeNotifier tests ───────────────────────────────────
@@ -1131,5 +934,74 @@ void main() {
       notifier.notifyLandscapeChange(false);
       expect(notified, isFalse);
     });
+  });
+
+  // ─── MediaQueryData.enableSplitView tests ──────────────────────────────
+
+  group('MediaQueryData.enableSplitView', () {
+    testWidgets('size is halved when enableSplitView is true on ohos', (WidgetTester tester) async {
+      const originalSize = Size(800, 600);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: originalSize, enableSplitView: true),
+          child: Builder(
+            builder: (BuildContext context) {
+              final MediaQueryData mediaQuery = MediaQuery.of(context);
+              return Container(key: Key('size-${mediaQuery.size.width}-${mediaQuery.size.height}'));
+            },
+          ),
+        ),
+      );
+
+      // Width should be halved: 800/2 = 400, height stays 600.
+      expect(
+        (tester.widget<Container>(find.byType(Container)).key! as ValueKey<String>).value,
+        'size-400.0-600.0',
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
+
+    testWidgets('size is NOT halved when enableSplitView is false', (WidgetTester tester) async {
+      const originalSize = Size(800, 600);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: originalSize),
+          child: Builder(
+            builder: (BuildContext context) {
+              final MediaQueryData mediaQuery = MediaQuery.of(context);
+              return Container(key: Key('size-${mediaQuery.size.width}-${mediaQuery.size.height}'));
+            },
+          ),
+        ),
+      );
+
+      // Size should be original.
+      expect(
+        (tester.widget<Container>(find.byType(Container)).key! as ValueKey<String>).value,
+        'size-800.0-600.0',
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.ohos));
+
+    testWidgets('size is NOT halved on non-ohos platform even with enableSplitView', (
+      WidgetTester tester,
+    ) async {
+      const originalSize = Size(800, 600);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: originalSize, enableSplitView: true),
+          child: Builder(
+            builder: (BuildContext context) {
+              final MediaQueryData mediaQuery = MediaQuery.of(context);
+              return Container(key: Key('size-${mediaQuery.size.width}-${mediaQuery.size.height}'));
+            },
+          ),
+        ),
+      );
+
+      // On non-ohos, size should be original even with enableSplitView.
+      expect(
+        (tester.widget<Container>(find.byType(Container)).key! as ValueKey<String>).value,
+        'size-800.0-600.0',
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 }

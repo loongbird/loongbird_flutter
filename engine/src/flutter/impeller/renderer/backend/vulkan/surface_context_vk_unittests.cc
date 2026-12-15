@@ -43,5 +43,43 @@ TEST(SurfaceContextVK, TearsDownSwapchain) {
   EXPECT_EQ(surface_context.AcquireNextSurface(), nullptr);
 }
 
+TEST(SurfaceContextVK, ResizeBeforeSwapchainCreation) {
+  auto context = MockVulkanContextBuilder().Build();
+  SurfaceContextVK surface_context(context);
+
+  surface_context.UpdateSurfaceSize({640, 480});
+
+  EXPECT_EQ(surface_context.AcquireNextSurface(), nullptr);
+}
+
+TEST(SurfaceContextVK, ResizeAfterClearAndRecreate) {
+  SetSwapchainImageSize({100, 100});
+  auto context = MockVulkanContextBuilder().Build();
+  SurfaceContextVK surface_context(context);
+  ASSERT_TRUE(
+      surface_context.SetWindowSurface(CreateSurface(*context), {100, 100}));
+  surface_context.ClearSwapchain();
+
+  surface_context.UpdateSurfaceSize({640, 480});
+  EXPECT_EQ(surface_context.AcquireNextSurface(), nullptr);
+
+  ASSERT_TRUE(
+      surface_context.SetWindowSurface(CreateSurface(*context), {100, 100}));
+  EXPECT_NE(surface_context.AcquireNextSurface(), nullptr);
+}
+
+TEST(SurfaceContextVK, ResizeAfterTeardown) {
+  SetSwapchainImageSize({100, 100});
+  auto context = MockVulkanContextBuilder().Build();
+  SurfaceContextVK surface_context(context);
+  ASSERT_TRUE(
+      surface_context.SetWindowSurface(CreateSurface(*context), {100, 100}));
+  surface_context.TeardownSwapchain();
+
+  surface_context.UpdateSurfaceSize({640, 480});
+
+  EXPECT_EQ(surface_context.AcquireNextSurface(), nullptr);
+}
+
 }  // namespace testing
 }  // namespace impeller

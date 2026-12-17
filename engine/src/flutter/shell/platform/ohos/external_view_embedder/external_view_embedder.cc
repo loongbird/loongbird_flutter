@@ -36,7 +36,8 @@ constexpr int PATH_VERB_CUBIC = 4;  // 6 args: cp1x, cp1y, cp2x, cp2y, x, y
 constexpr int MATRIX_ENTRY_COUNT = 16;
 
 // OnDisplayMutatorsHybrid 扁平 double 数组布局,C++/ArkTS 双端共享协议。
-// 修改任一偏移必须同步修改 ArkTS 端 PlatformViewsControllerHybrid.onDisplayMutatorsHybrid。
+// 修改任一偏移必须同步修改 ArkTS 端
+// PlatformViewsControllerHybrid.onDisplayMutatorsHybrid。
 //   [0]                      opacity
 //   [1..1+MATRIX_ENTRY_COUNT) final_matrix m[0..15]
 //   [next]                   clipRectsCount
@@ -47,9 +48,10 @@ constexpr int MATRIX_ENTRY_COUNT = 16;
 //   [next]                   clipPathCount
 //   [next, 5 each]           clipPath: bounds(4) + cmdLen(1)
 //   [next, var]              clipPath commands (verb + args)
-constexpr int RECT_FIELD_COUNT = 4;        // x, y, w, h
+constexpr int RECT_FIELD_COUNT = 4;         // x, y, w, h
 constexpr int PATH_HEADER_FIELD_COUNT = 5;  // bounds(4) + cmdLen(1)
-constexpr int PATH_COMMAND_RESERVE_FACTOR = 16;  // 每 path 估算的 command 数上限
+constexpr int PATH_COMMAND_RESERVE_FACTOR =
+    16;  // 每 path 估算的 command 数上限
 
 /// 接收 DlPath 的 verb 回调,把每个 point 经矩阵变换后累积成数值序列
 /// (verb + 浮点参数)。用于把 kClipPath 的实际几何序列化下发到 ArkTS。
@@ -79,7 +81,8 @@ struct PathCommandsCollector : public impeller::PathReceiver {
     commands.push_back(p.y);
     last_point_ = p;
   }
-  bool ConicTo(const impeller::Point& cp, const impeller::Point& p,
+  bool ConicTo(const impeller::Point& cp,
+               const impeller::Point& p,
                impeller::Scalar weight) override {
     // ArkUI Path 不支持 Conic(有理二次贝塞尔)。
     // 度提升为 Cubic: Q1=(P0+2w·Cp)/(1+2w), Q2=(2w·Cp+P)/(1+2w),
@@ -90,12 +93,12 @@ struct PathCommandsCollector : public impeller::PathReceiver {
     float t = 1.0f / denom;           // endpoint blend factor
     impeller::Point c1 = {last_point_.x * t + cp.x * s,
                           last_point_.y * t + cp.y * s};
-    impeller::Point c2 = {cp.x * s + p.x * t,
-                          cp.y * s + p.y * t};
+    impeller::Point c2 = {cp.x * s + p.x * t, cp.y * s + p.y * t};
     CubicTo(c1, c2, p);  // updates last_point_
     return true;
   }
-  void CubicTo(const impeller::Point& cp1, const impeller::Point& cp2,
+  void CubicTo(const impeller::Point& cp1,
+               const impeller::Point& cp2,
                const impeller::Point& p) override {
     commands.push_back(PATH_VERB_CUBIC);
     commands.push_back(cp1.x);
@@ -125,7 +128,6 @@ bool IsDiagonal2D(const DlMatrix& m) {
   return std::abs(m.m[1]) < 1e-6f && std::abs(m.m[4]) < 1e-6f;
 }
 }  // namespace
-
 
 OHOSExternalViewEmbedder::OHOSExternalViewEmbedder(
     const std::shared_ptr<OHOSContext>& ohos_context,
@@ -181,8 +183,9 @@ OHOSExternalViewEmbedder::FoldMutatorsToFinal(
   // 用于 kClipPath/kClipRSE 的 path 几何序列化——确保 path 坐标不含旋转分量,
   // 旋转仅由 ArkTS .rotate(angleDeg) 施加一次,避免双重旋转导致多边形变形(§28)。
   DlMatrix clip_path_root;
-  // Flutter 在 layer tree 里,平台视图上方的每一层(TransformLayer / OpacityLayer / ClipRectLayer)
-  // 会给这个视图叠一个 mutator。这些 mutator构成一个栈(MutatorsStack),按从下到上的顺序排列。
+  // Flutter 在 layer tree 里,平台视图上方的每一层(TransformLayer / OpacityLayer
+  // / ClipRectLayer) 会给这个视图叠一个 mutator。这些
+  // mutator构成一个栈(MutatorsStack),按从下到上的顺序排列。
   const MutatorsStack& stack = params.mutatorsStack();
   for (auto it = stack.Begin(); it != stack.End(); ++it) {
     const std::shared_ptr<Mutator>& mutator = *it;
@@ -212,11 +215,11 @@ OHOSExternalViewEmbedder::FoldMutatorsToFinal(
       }
       case MutatorType::kClipRRect: {
         const DlRoundRect& rrect = mutator->GetRRect();
-        // 用 root_transform（含栈底 dpr + 全部 kTransform，clip 不清空它）折叠成
-        // 最终 px，与 kClipRect 一致——修复多 clip 串行时"每个 clip 只用它外侧的
-        // 变换、遇到 clip 就重置"的旧算法丢 dpr 的根因。radii 不经 TransformBounds
-        // （见坐标空间铁律，rrect.GetRadii() 返回 layer-tree points/vp），本就不丢
-        // dpr，无需改。
+        // 用 root_transform（含栈底 dpr + 全部 kTransform，clip
+        // 不清空它）折叠成 最终 px，与 kClipRect 一致——修复多 clip 串行时"每个
+        // clip 只用它外侧的 变换、遇到 clip 就重置"的旧算法丢 dpr 的根因。radii
+        // 不经 TransformBounds （见坐标空间铁律，rrect.GetRadii() 返回
+        // layer-tree points/vp），本就不丢 dpr，无需改。
         out.clip_rrect_bounds.push_back(
             rrect.GetBounds().TransformBounds(root_transform));
         // Store the corner radius (top_left.x; all 4 corners are equal
@@ -225,12 +228,14 @@ OHOSExternalViewEmbedder::FoldMutatorsToFinal(
         break;
       }
       case MutatorType::kClipRSE: {
-        // 从 mutator 取出椭圆(squircle)几何,包装成一个可被 Dispatch 遍历的 Path 源
-        // 目的是把椭圆的曲线轮廓精确序列化成 Path，供 ArkTS 端重建 ArkUI Path。
+        // 从 mutator 取出椭圆(squircle)几何,包装成一个可被 Dispatch 遍历的 Path
+        // 源 目的是把椭圆的曲线轮廓精确序列化成 Path，供 ArkTS 端重建 ArkUI
+        // Path。
         const DlRoundSuperellipse& rse = mutator->GetRSE();
         impeller::RoundSuperellipsePathSource source(rse);
         // 去旋转:clip_path_root 只含 scale/translate(dpr 等),不含旋转。
-        // 旋转由 ArkTS .rotate() 单独施加;若 path 也预旋转会导致双重旋转 → 变形(§28)。
+        // 旋转由 ArkTS .rotate() 单独施加;若 path 也预旋转会导致双重旋转 →
+        // 变形(§28)。
         out.clip_path_bounds.push_back(
             rse.GetBounds().TransformBounds(clip_path_root));
         PathCommandsCollector collector;
@@ -245,8 +250,9 @@ OHOSExternalViewEmbedder::FoldMutatorsToFinal(
         // ArkTS 端据此重建 ArkUI Path commands(支持三角形/多边形等任意形状)。
         // 去旋转:clip_path_root 只含对角(scale/translate)变换,无旋转。
         // 旋转由 ArkTS .rotate(angleDeg) 单独施加;若 path 也预旋转,
-        // ArkTS .rotate() 会二次旋转 → clip 与 content 角度偏差 → 多边形变形(§28)。
-        // clip_path_root 不 reset(同 root_transform 语义):多 clip 串行时不丢 dpr。
+        // ArkTS .rotate() 会二次旋转 → clip 与 content 角度偏差 →
+        // 多边形变形(§28)。 clip_path_root 不 reset(同 root_transform 语义):多
+        // clip 串行时不丢 dpr。
         out.clip_path_bounds.push_back(
             path.GetBounds().TransformBounds(clip_path_root));
         PathCommandsCollector collector;
@@ -300,7 +306,8 @@ Surface* OHOSExternalViewEmbedder::EnsureOverlaySurface(
     overlay_ohos_surface_.reset();
     return nullptr;
   }
-  // 将一个 OHOS 原生窗口（OHNativeWindow）包装成 Flutter 引擎可以绘图的 Surface 对象
+  // 将一个 OHOS 原生窗口（OHNativeWindow）包装成 Flutter 引擎可以绘图的 Surface
+  // 对象
   overlay_gpu_surface_ = overlay_ohos_surface_->CreateGPUSurface(context);
   FML_LOG(INFO) << "HCPP embedder: overlay surface created="
                 << (overlay_gpu_surface_ != nullptr);
@@ -312,7 +319,6 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
     GrDirectContext* context,
     const std::shared_ptr<impeller::AiksContext>& aiks_context,
     std::unique_ptr<SurfaceFrame> frame) {
-
   if (!FrameHasPlatformLayers()) {
     frame->Submit();
     if (overlay_had_content_last_frame_) {
@@ -362,9 +368,8 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
         accumulator = accumulator * (*it)->GetMatrix();
       } else if ((*it)->GetType() == MutatorType::kClipRect) {
         DlRect cr = (*it)->GetRect().TransformBounds(accumulator);
-        viewport_clip = has_viewport_clip
-                            ? viewport_clip.IntersectionOrEmpty(cr)
-                            : cr;
+        viewport_clip =
+            has_viewport_clip ? viewport_clip.IntersectionOrEmpty(cr) : cr;
         has_viewport_clip = true;
       }
     }
@@ -374,9 +379,9 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
   }
 
   // Clip the background canvas ("punch holes") and compute the overlay regions.
-  std::unordered_map<int64_t, DlRect> overlay_layers = SliceViews(
-      frame->Canvas(), composition_order_, slices_, view_rects,
-      /*views_with_underlay_preserved=*/{});
+  std::unordered_map<int64_t, DlRect> overlay_layers =
+      SliceViews(frame->Canvas(), composition_order_, slices_, view_rects,
+                 /*views_with_underlay_preserved=*/{});
 
   bool overlay_has_content = false;
   Surface* overlay_surface = EnsureOverlaySurface(context);
@@ -395,8 +400,8 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
   }
 
   const bool overlay_has_content_this_frame = !overlay_layers.empty();
-  const bool need_clear = overlay_has_content_this_frame ||
-                          overlay_had_content_last_frame_;
+  const bool need_clear =
+      overlay_has_content_this_frame || overlay_had_content_last_frame_;
   if (overlay_surface != nullptr && need_clear) {
     std::unique_ptr<SurfaceFrame> overlay_frame =
         overlay_surface->AcquireFrame(frame_size_);
@@ -445,12 +450,10 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
 
   task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
       [overlay_layer_is_shown = overlay_layer_is_shown_,
-       composition_order = composition_order_,
-       view_params = view_params_, napi_facade = napi_facade_,
-       device_pixel_ratio = device_pixel_ratio_,
+       composition_order = composition_order_, view_params = view_params_,
+       napi_facade = napi_facade_, device_pixel_ratio = device_pixel_ratio_,
        views_visible_last_frame = views_visible_last_frame_,
-       overlay_has_content,
-       overlay_rendered,
+       overlay_has_content, overlay_rendered,
        overlay_layers = overlay_layers]() mutable -> void {
         if (overlay_has_content) {
           if (!overlay_layer_is_shown->load()) {
@@ -469,10 +472,7 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
           const EmbeddedViewParams& params = view_params.at(view_id);
 
           napi_facade->OnDisplayPlatformViewHybrid(
-              view_id,
-              view_rect.GetX(),
-              view_rect.GetY(),
-              view_rect.GetWidth(),
+              view_id, view_rect.GetX(), view_rect.GetY(), view_rect.GetWidth(),
               view_rect.GetHeight(),
               params.sizePoints().width * device_pixel_ratio,
               params.sizePoints().height * device_pixel_ratio);
@@ -483,12 +483,13 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
           // +2 = clipRRectCount + clipPathCount。
           const size_t kMutatorsHeaderSize =
               1 + MATRIX_ENTRY_COUNT + 1;  // opacity + matrix + clipRectsCount
-          data.reserve(kMutatorsHeaderSize +
-                       RECT_FIELD_COUNT * folded.clip_rects.size() +
-                       RECT_FIELD_COUNT * folded.clip_rrect_bounds.size() +
-                       folded.clip_rrect_radii.size() + 2 +
-                       PATH_HEADER_FIELD_COUNT * folded.clip_path_bounds.size() +
-                       folded.clip_path_commands.size() * PATH_COMMAND_RESERVE_FACTOR);
+          data.reserve(
+              kMutatorsHeaderSize +
+              RECT_FIELD_COUNT * folded.clip_rects.size() +
+              RECT_FIELD_COUNT * folded.clip_rrect_bounds.size() +
+              folded.clip_rrect_radii.size() + 2 +
+              PATH_HEADER_FIELD_COUNT * folded.clip_path_bounds.size() +
+              folded.clip_path_commands.size() * PATH_COMMAND_RESERVE_FACTOR);
           data.push_back(folded.opacity);
           for (int i = 0; i < MATRIX_ENTRY_COUNT; ++i) {
             data.push_back(folded.final_matrix.m[i]);
@@ -511,11 +512,13 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
           for (float r : folded.clip_rrect_radii) {
             data.push_back(r);
           }
-          // clipPath: count + 每个 path 的 bounds(4值) + cmdLen + commands(变长)。
-          // bounds 是 path 外接矩形(px),供 ArkTS 算 pathWidth/Height;
-          // verb 是"路径操作码"——描述一条路径(path)由哪些基本绘图动作
-          // (移动到、画线到、画曲线到、闭合)组成,每个 verb 后跟若干个点坐标作为参数
-          // ArkTS 端按 cmdLen 读出 commands,再按 verb 编码解析每个 verb 的参数个数,重建 SVG commands。
+          // clipPath: count + 每个 path 的 bounds(4值) + cmdLen +
+          // commands(变长)。 bounds 是 path 外接矩形(px),供 ArkTS 算
+          // pathWidth/Height; verb
+          // 是"路径操作码"——描述一条路径(path)由哪些基本绘图动作
+          // (移动到、画线到、画曲线到、闭合)组成,每个 verb
+          // 后跟若干个点坐标作为参数 ArkTS 端按 cmdLen 读出 commands,再按 verb
+          // 编码解析每个 verb 的参数个数,重建 SVG commands。
           data.push_back(static_cast<double>(folded.clip_path_bounds.size()));
           for (size_t i = 0; i < folded.clip_path_bounds.size(); ++i) {
             const DlRect& b = folded.clip_path_bounds[i];
@@ -546,7 +549,7 @@ void OHOSExternalViewEmbedder::SubmitFlutterView(
           for (const auto& kv : overlay_layers) {
             const DlRect& r = kv.second;
             napi_facade->OnDisplayOverlayHybrid(kv.first, r.GetX(), r.GetY(),
-                                           r.GetWidth(), r.GetHeight());
+                                                r.GetWidth(), r.GetHeight());
           }
         }
 
@@ -572,8 +575,9 @@ void OHOSExternalViewEmbedder::Reset() {
   slices_.clear();
 }
 
-// Android 的 BeginFrame 通知 Java 重置逐帧记账集合（ImageView 池 + PV attach 差集管理）；
-// OHOS 的架构（overlay XComponent + 常驻 DISPLAY 节点 + C++自管可见性差集）没有这两个消费者
+// Android 的 BeginFrame 通知 Java 重置逐帧记账集合（ImageView 池 + PV attach
+// 差集管理）； OHOS 的架构（overlay XComponent + 常驻 DISPLAY 节点 +
+// C++自管可见性差集）没有这两个消费者
 void OHOSExternalViewEmbedder::BeginFrame(
     GrDirectContext* context,
     const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {}
@@ -727,97 +731,37 @@ void OHOSWindowingViewEmbedder::CollectView(int64_t view_id) {
   last_reported_frame_size_.erase(view_id);
 }
 
+Surface* OHOSWindowingViewEmbedder::GetViewSurface(int64_t view_id) const {
+  auto it = view_surfaces_.find(view_id);
+  return it == view_surfaces_.end() ? nullptr : it->second.get();
+}
+
 DlCanvas* OHOSWindowingViewEmbedder::GetRootCanvas() {
-  return pending_builder_ ? pending_builder_.get() : nullptr;
+  return nullptr;
 }
 
-void OHOSWindowingViewEmbedder::CancelFrame() {
-  pending_builder_ = nullptr;
-}
-
-void OHOSWindowingViewEmbedder::BeginFrame(
-    GrDirectContext* context,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
-  pending_builder_ = nullptr;
-  pending_size_ = {0, 0};
-}
-
-void OHOSWindowingViewEmbedder::PrepareFlutterView(DlISize frame_size,
-                                                   double device_pixel_ratio) {
-  // One recording per view, spanning PrepareFlutterView..SubmitFlutterView.
-  pending_size_ = frame_size;
-  // The layer tree performs branch culling, so no rtree is needed.
-  pending_builder_ = std::make_unique<DisplayListBuilder>(
-      DlRect::MakeSize(frame_size), /*prepare_rtree=*/false);
-}
-
-void OHOSWindowingViewEmbedder::SubmitFlutterView(
-    int64_t flutter_view_id,
-    GrDirectContext* context,
-    const std::shared_ptr<impeller::AiksContext>& aiks_context,
-    std::unique_ptr<SurfaceFrame> frame) {
-  TRACE_EVENT0("flutter", "OHOSWindowingViewEmbedder::SubmitFlutterView");
-
-  auto it = view_surfaces_.find(flutter_view_id);
-  if (it == view_surfaces_.end()) {
-    FML_DLOG(INFO) << "SubmitFlutterView: view " << flutter_view_id
-                   << " has no registered surface yet; skipping frame.";
-    frame->Submit();
-    return;
-  }
-
-  if (!pending_builder_) {
-    FML_DLOG(WARNING) << "SubmitFlutterView: no pending recording for view "
-                      << flutter_view_id << "; skipping frame.";
-    frame->Submit();
-    return;
-  }
-
-  // Sized-to-content content-size report (win32 OnFrameGenerated ->
-  // DidUpdateViewSize parity): pending_size_ IS this view's Dart content
-  // size for the frame. Fires BEFORE the present attempts, like win32 —
-  // reporting after would deadlock at the birth size if AcquireFrame keeps
-  // failing at the grown size (no report => no window resize => no bigger
-  // surface ever). Only fires on change; win32 dedups in
-  // HostWindowTooltip::DidUpdateViewSize.
-  if (on_did_update_view_size_ &&
-      sized_to_content_views_.count(flutter_view_id) == 1) {
-    auto& last = last_reported_frame_size_[flutter_view_id];
-    if (last.first != pending_size_.width ||
-        last.second != pending_size_.height) {
-      last = {pending_size_.width, pending_size_.height};
-      on_did_update_view_size_(flutter_view_id, pending_size_.width,
-                               pending_size_.height);
+void OHOSWindowingViewEmbedder::PrepareDirectViewFrame(int64_t view_id,
+                                                       DlISize frame_size) {
+  // Report before acquisition, even when the frame has no damage or the
+  // surface cannot yet accommodate the content size. Resizing needs this
+  // notification to make a larger surface available.
+  if (GetViewSurface(view_id) && on_did_update_view_size_ &&
+      sized_to_content_views_.contains(view_id)) {
+    auto& last = last_reported_frame_size_[view_id];
+    if (last.first != frame_size.width || last.second != frame_size.height) {
+      last = {frame_size.width, frame_size.height};
+      on_did_update_view_size_(view_id, frame_size.width, frame_size.height);
     }
   }
-
-  // Replay the recording onto the view's real frame and submit.
-  auto view_frame = it->second->AcquireFrame(pending_size_);
-  if (!view_frame) {
-    FML_DLOG(INFO) << "SubmitFlutterView: no frame available for view "
-                   << flutter_view_id << "; skipping.";
-    frame->Submit();
-    return;
-  }
-  view_frame->Canvas()->DrawDisplayList(pending_builder_->Build());
-  // Carry the submit info (presentation time, damage) from the token root
-  // frame so the per-window present path sees it.
-  view_frame->set_submit_info(frame->submit_info());
-  view_frame->Submit();
-
-  // The root frame is a no-op token (see AcquireFrame above).
-  frame->Submit();
-}
-
-void OHOSWindowingViewEmbedder::EndFrame(
-    bool should_resubmit_frame,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
-  pending_builder_ = nullptr;
 }
 
 void OHOSWindowingViewEmbedder::Teardown() {
+  // Full reset, same granularity as CollectView: leftover sized-to-content
+  // marks would misclassify re-registered views, and leftover reported
+  // sizes would let the dedup filter swallow a new view's first report.
   view_surfaces_.clear();
-  pending_builder_ = nullptr;
+  sized_to_content_views_.clear();
+  last_reported_frame_size_.clear();
 }
 
 }  // namespace flutter

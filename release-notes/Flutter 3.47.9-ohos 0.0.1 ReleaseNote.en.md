@@ -13,7 +13,7 @@ This version is the Flutter OpenHarmony platform version 0.0.1 (canary1), based 
 
 | Item | Version / Requirement |
 | --- | --- |
-| **Flutter SDK** | [**3.47.9-ohos-0.0.1**](https://gitcode.com/CPF-Flutter/flutter_flutter/releases/tag/3.47.9+ohos-0.0.1-canary1) |
+| **Flutter SDK** | [**3.47.9-ohos-0.0.1**](https://gitcode.com/CPF-Flutter/flutter_flutter/tree/3.47.9+ohos-0.0.1-canary) |
 | **DevEco Studio** | **DevEco Studio 26.0.0 Beta2**<br/>`Build Version: 26.0.0.621` |
 | **Command Line Tools** | **Command Line Tools 26.0.0 Beta2**<br/>`Build Version: 26.0.0.621` |
 | **Minimum Engine Build API** | **OpenHarmony API 26.0.0** |

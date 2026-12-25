@@ -1,5 +1,14 @@
 # Changelog
 
+<a id="version20261224"></a>
+## [3.47.9+ohos-1.0.0] - `2026-12-24`
+
+### Fixed
+
+- fix: guard vulkan swapchain resize after surface teardown [!2945](https://gitcode.com/CPF-Flutter/flutter_flutter/merge_requests/2945)
+- fix: always send a KeyData before raw key messages [!2946](https://gitcode.com/CPF-Flutter/flutter_flutter/merge_requests/2946)
+- fix(ohos): restore direct view surface rendering for per-view partial repaint [!2953](https://gitcode.com/CPF-Flutter/flutter_flutter/merge_requests/2953)
+
 <a id="version20261218"></a>
 ## [3.47.9+ohos-1.0.0-beta] - `2026-12-18`
 

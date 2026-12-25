@@ -1,11 +1,46 @@
-Flutter SDK Repository
-=====================
+Flutter SDK & Engine Repository
+===============================
+
+## Cross-Platform Framework Technology Selection
+
+To address the pain points of native development, the industry continues to iterate and evolve cross-platform technical solutions, and mainstream frameworks have formed a diverse landscape:
+
+- Web-technology-based cross-platform solutions: such as uni-app, Electron, and various mini-program frameworks, carrying forward the advantages of the BS architecture while adapting to the mobile ecosystem
+- React Native: describes UI with a DSL and renders it with native components, improving performance and the native API invocation experience
+- **Flutter: with the Dart language and its self-rendering engine at the core, delivers near-native performance and covers both mobile and desktop scenarios**
+- Kotlin Multiplatform (KMP) and Compose Multiplatform (CMP): break through with logic-level cross-platform support, complemented by UI cross-platform capability, and have gained wide recognition among enterprise developers
+
+> For details, see: [The OpenHarmony Cross-Platform Framework Community Officially Released the Cross-Platform Framework White Paper](https://openharmonycrossplatform.csdn.net/6a1d3e4810ee7a33f276c2c5.html)
 
 ## Description
 
-This repository is the **OpenHarmony** adaptation of the **[Flutter SDK](https://github.com/flutter/flutter)** and **[Flutter Engine](https://github.com/flutter/flutter/tree/master/engine)**. The current version branch is based on the official Flutter community [![Flutter Version](https://img.shields.io/badge/Flutter-3.47.9-blue?logo=flutter)](https://github.com/flutter/flutter/commit/c197ca5199e9ee5661e865596c9c07294dfab51c), maintained by the OpenHarmony-Flutter team. Developers can use the familiar Flutter technology stack to develop OpenHarmony applications, and can also build the Flutter Engine with OpenHarmony support from the source code in this repository.
+This repository is the **OpenHarmony** adaptation of the **[Flutter SDK](https://github.com/flutter/flutter)** and **[Flutter Engine](https://github.com/flutter/flutter/tree/master/engine)**. The current version branch is based on the official Flutter community [![Flutter Version](https://img.shields.io/badge/Flutter-3.47.9-blue?logo=flutter)](https://github.com/flutter/flutter/commit/c197ca5199e9ee5661e865596c9c07294dfab51c), maintained by the [CPF-Flutter](https://gitcode.com/CPF-Flutter) team. Developers can use the familiar Flutter technology stack to develop OpenHarmony applications, and can also build the Flutter Engine with OpenHarmony support from the source code in this repository.
 
-> For information on version planning and branch strategy, see: [Flutter OH Version Planning and Branch Strategy](https://gitcode.com/CPF-Flutter/flutter_flutter/wiki/Flutter-OH%E7%89%88%E6%9C%AC%E6%BC%94%E8%BF%9B%E8%A7%84%E5%88%92%E5%92%8C%E5%88%86%E6%94%AF%E7%AD%96%E7%95%A5.md)
+## Version Planning and Branch Strategy
+
+### Stable Versions
+
+It is recommended to obtain stable versions based on version tags. The version tag format is as follows:
+
+- 3.47.9+ohos-X.X.X: OpenHarmony adaptation X.X.X based on the upstream community 3.47.9 branch.
+- 3.41.9+ohos-X.X.X: OpenHarmony adaptation X.X.X based on the upstream community 3.41.9 branch.
+- 3.35.7+ohos-X.X.X: OpenHarmony adaptation X.X.X based on the upstream community 3.35.7 branch.
+- 3.27.4+ohos-X.X.X: OpenHarmony adaptation X.X.X based on the upstream community 3.27.4 branch.
+- 3.22.3+ohos-X.X.X: OpenHarmony adaptation X.X.X based on the upstream community 3.22.0 branch.
+- 3.7.12-ohos-X.X.X: OpenHarmony adaptation X.X.X based on the upstream community 3.7.12 branch.
+
+### Version Planning
+
+| Flutter Version | Upstream Release Date | Flutter OH Release Date | Interval |
+| :-------------- | :-------------------- | :---------------------- | :------- |
+| Flutter 3.35    | 2025/08               | 2026/03                 | 7 months |
+| Flutter 3.41    | 2026/02               | 2026/06                 | 4 months |
+| Flutter 3.44    | 2026/05               | 2026/09                 | 4 months |
+| Flutter 3.47    | 2026/08               | 2026/12                 | 4 months |
+
+*Note: The above times are estimates; actual releases may be adjusted based on quality acceptance and delivery planning.*
+
+> For details, see: [Flutter OH Version Planning and Branch Strategy](https://gitcode.com/CPF-Flutter/flutter_flutter/wiki/Flutter-OH%E7%89%88%E6%9C%AC%E6%BC%94%E8%BF%9B%E8%A7%84%E5%88%92%E5%92%8C%E5%88%86%E6%94%AF%E7%AD%96%E7%95%A5.md)
 
 ## Repository Structure
 
@@ -25,15 +60,15 @@ flutter_flutter/                 # Root Directory
 
 ### Application Development
 
-- [Flutter OH Development Documentation](https://gitcode.com/openharmony-tpc/flutter_samples/blob/master/README.en.md)
-- [Flutter OH Environment Setup Guide](https://gitcode.com/openharmony-tpc/flutter_samples/blob/master/ohos/docs/03_environment/OpenHarmony-flutter-environment-setup.md)
-- [Flutter OH Application Build Guide](https://gitcode.com/openharmony-tpc/flutter_samples/blob/master/ohos/docs/04_development/OpenHarmony-flutter%E5%BA%94%E7%94%A8%E6%9E%84%E5%BB%BA%E6%8C%87%E5%AF%BC.md)
-- [Flutter OH Third-party Library Adaptation List](https://gitcode.com/OpenHarmony-Flutter/docs/blob/main/ThirdpartyLibrarites.en.md)
+- [Flutter OH Development Documentation](https://gitcode.com/CPF-Flutter/flutter_samples/blob/master/README.en.md)
+- [Flutter OH Environment Setup Guide](https://gitcode.com/CPF-Flutter/flutter_samples/blob/master/docs/ohos/getting-started/flutter-oh-env-setup.md)
+- [Flutter OH Application Build Guide](https://gitcode.com/CPF-Flutter/flutter_samples/blob/master/docs/ohos/app-development/flutter-oh-app-build-guide.md)
+- [Flutter OH Third-party Library Adaptation List](https://gitcode.com/CPF-Flutter/docs/blob/main/ThirdpartyLibrarites.en.md)
 - [Flutter Official Development Guide and API Documentation](https://docs.flutter.dev/)
 
 ### Building the Engine
 
-- [Flutter OH Engine Build Guide](https://gitcode.com/openharmony-tpc/flutter_samples/blob/master/ohos/docs/03_environment/Flutter-OH-engine%E6%9E%84%E5%BB%BA%E6%8C%87%E5%AF%BC.md)
+- [Flutter OH Engine Build Guide](https://gitcode.com/CPF-Flutter/flutter_samples/blob/master/docs/ohos/getting-started/flutter-oh-engine-build-guide.md)
 
 #### Artifact Downloads by Platform
 
@@ -74,7 +109,7 @@ flutter_flutter/                 # Root Directory
 
 ## Upgrade Guide
 
-see: [Flutter OH Version Upgrade Guide](https://gitcode.com/openharmony-tpc/flutter_samples/blob/master/ohos/docs/10_appendix/Flutter-OH%E7%89%88%E6%9C%AC%E5%8D%87%E7%BA%A7%E6%8C%87%E5%AF%BC.md)
+see: [Flutter OH Version Upgrade Guide](https://gitcode.com/CPF-Flutter/flutter_samples/blob/master/docs/ohos/version/flutter-oh-upgrade-guide.md)
 
 ## Supported Commands
 
@@ -111,7 +146,7 @@ List of commands adapted for OpenHarmony development:
    ./ohsdkmgr install ets:9 js:9 native:9 previewer:9 toolchains:9 --sdk-directory='/home/xc/code/sdk/ohos-sdk/' --accept-license
    ```
 
-3. If you are using the Beta version of DevEco Studio and encounter the error "must have required property 'compatibleSdkVersion', location: demo/ohos/build-profile.json5:17:11" when building the project, please refer to the [DevEco Studio Configuration File](vscode-file://vscode-app/e:/Microsoft VS Code/resources/app/out/vs/code/electron-browser/workbench/workbench.html) documentation, specifically the section [Project-level build-profile.json5 File → products](vscode-file://vscode-app/e:/Microsoft VS Code/resources/app/out/vs/code/electron-browser/workbench/workbench.html), to configure the `compatibleSdkVersion` property.
+3. If you are using the Beta version of DevEco Studio and encounter the error "must have required property 'compatibleSdkVersion', location: demo/ohos/build-profile.json5:17:11" when building the project, please refer to [DevEco Studio Configuration File](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-hvigor-configuration-file) documentation, specifically the section [Project-level build-profile.json5 File → products](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-hvigor-build-profile-app#section45865492619), to configure the `compatibleSdkVersion` property.
 
 4. If you are prompted with an installation error: `fail to verify pkcs7 file`, please execute the command
 
@@ -135,11 +170,11 @@ List of commands adapted for OpenHarmony development:
    HDC_SERVER_PORT=8710
    ```
 
-   After the configuration is completed, the flutter sdk can complete the device connection through the hdc server. You can also refer to [official guidance](https://docs.openharmony.cn/pages/v5.0/zh-cn/device-dev/subsystems/subsys-toolchain -hdc-guide.md/#hdc-client%E5%A6%82%E4%BD%95%E8%BF%9C%E7%A8%8B%E8%AE%BF%E9%97%AEhdc-server) .
+   After the configuration is completed, the flutter sdk can complete the device connection through the hdc server. You can also refer to [official guidance](https://developer.huawei.com/consumer/en/doc/doccenter-capabilities/hdc).
 
 6. An error occurred when building the Hap task: Error: The hvigor depends on the npmrc file. Configure the npmrc file first.
 
-   Please create a file `.npmrc` in the user home directory `~`. This configuration can also refer to [DevEco Studio Official Documentation](https://developer.harmonyos.com/cn/docs/documentation/doc-guides-V3/environment_config-0000001052902427-V3). Edit the content as follows:
+   Please create a file `.npmrc` in the user home directory `~`. This configuration can also refer to [DevEco Studio Official Documentation](https://developer.huawei.com/consumer/en/doc/doccenter-deveco-studio/ide-hvigor-configuration-file). Edit the content as follows:
 
    ```json
    registry=https://repo.huaweicloud.com/repository/npm/
@@ -164,7 +199,7 @@ List of commands adapted for OpenHarmony development:
 
 9. If `Invalid CEN header (invalid zip64 extra data field size)` is abnormal, please replace the JDK version, see [JDK-8313765](https://bugs.openjdk.org/browse/JDK-8313765).
 
-10. An error occurs when running a debug version of the Flutter application on a HarmonyOS device (release and profile versions are normal)
+10. An error occurs when running a debug version of the Flutter application on an OpenHarmony device (release and profile versions are normal)
 
     1. Error message: `Error while initializing the Dart VM: Wrong full snapshot version, expected '8af474944053df1f0a3be6e6165fa7cf' found 'adb4292f3ec25074ca70abcd2d5c7251'`
     2. Solution: Perform the following actions in sequence
@@ -207,7 +242,7 @@ List of commands adapted for OpenHarmony development:
         #D:\pub_cache\git\flutter_packages-b00939bb44d018f0710d1b080d91dcf4c34ed06\packages\video_player\video_player_ohos\ohossrc\main\module.json5.
         #You need to update the Flutter plugin project structure.
         #See
-        #https://gitcode.com/openharmony-tpc/flutter_samples/blob/master/ohos/docs/09_specifications/update-flutter-plugin-structure.md
+        #https://gitcode.com/CPF-Flutter/flutter_samples/blob/master/docs/ohos/plugin-and-package/update-flutter-plugin-structure.md
        ```
 
 15. An error message indicating path verification occurs when `flutter build hap` is executed.
@@ -295,15 +330,15 @@ List of commands adapted for OpenHarmony development:
        hvigor ERROR: Build mode 'profile' used in command line is not declared in buildModeSet in /xxx/example/ohos/build-profile.json5.
        ```
 
-> [More FAQs](https://gitcode.com/openharmony-tpc/flutter_samples/blob/master/ohos/docs/08_FAQ/README.md)
+> [More FAQs](https://gitcode.com/CPF-Flutter/flutter_samples/blob/master/docs/ohos/faq/README.md)
 
 ## Contributing
 
-If you would like to contribute code to Flutter-OH, please refer to the [Flutter-OH Contributor PR Guide](https://gitcode.com/openharmony-tpc/flutter_flutter/wiki/Flutter_OH%E4%BB%93%E5%BA%93%E4%BB%A3%E7%A0%81%E5%90%88%E5%85%A5%E6%B5%81%E7%A8%8B.md) for detailed contribution steps and guidelines.
+If you would like to contribute code to CPF-Flutter, please refer to the [Flutter Repository Code Contribution Process](https://gitcode.com/CPF-Flutter/flutter_flutter/wiki/Flutter_OH%E4%BB%93%E5%BA%93%E4%BB%A3%E7%A0%81%E5%90%88%E5%85%A5%E6%B5%81%E7%A8%8B.md) for detailed contribution steps and guidelines.
 
 ## Communication
 
-- **Issue Feedback:** Submit issues to the [Flutter Framework Repository](https://gitcode.com/openharmony-tpc/flutter_flutter/issues) or related third-party libraries.
+- **Issue Feedback:** Submit issues to the [Flutter Framework Repository](https://gitcode.com/CPF-Flutter/flutter_flutter/issues) or related third-party libraries.
 
 ---
 

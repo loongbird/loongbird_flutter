@@ -119,6 +119,22 @@ open class BaseFlutterTask : DefaultTask() {
 
     @Optional
     @Input
+    var shorebirdPublicKey: String? = null
+
+    @Optional
+    @Input
+    var shorebirdDdMaxBytes: String? = null
+
+    @Optional
+    @Input
+    var shorebirdReleaseVersion: String? = null
+
+    @Optional
+    @Input
+    var shorebirdAppId: String? = null
+
+    @Optional
+    @Input
     var deferredComponents: Boolean? = null
 
     @Optional

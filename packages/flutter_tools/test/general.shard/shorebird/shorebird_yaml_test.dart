@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:flutter_tools/src/shorebird/shorebird_defines.dart';
 import 'package:flutter_tools/src/shorebird/shorebird_yaml.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -23,7 +24,7 @@ auto_update: false
       final Map<String, dynamic> compiled = compileShorebirdYaml(
         yamlMap,
         flavor: null,
-        environment: <String, String>{},
+        publicKey: null,
       );
       expect(compiled, <String, dynamic>{
         'app_id': '6160a7d8-cc18-4928-1233-05b51c0bb02c',
@@ -62,7 +63,7 @@ patch_verification: strict
       final Map<String, dynamic> compiled1 = compileShorebirdYaml(
         yamlMap,
         flavor: null,
-        environment: <String, String>{},
+        publicKey: null,
       );
       expect(compiled1, <String, dynamic>{
         'app_id': '1-a',
@@ -73,7 +74,7 @@ patch_verification: strict
       final Map<String, dynamic> compiled2 = compileShorebirdYaml(
         yamlMap,
         flavor: 'foo',
-        environment: <String, String>{'SHOREBIRD_PUBLIC_KEY': 'MAYCAQcCAQM='},
+        publicKey: 'MAYCAQcCAQM=',
       );
       expect(compiled2, <String, dynamic>{
         'app_id': '2-a',
@@ -81,6 +82,26 @@ patch_verification: strict
         'base_url': 'https://example.com',
         'patch_verification': 'strict',
         'patch_public_key': 'MBowDQYJKoZIhvcNAQEBBQADCQAwBgIBBwIBAw==',
+      });
+    });
+    test('encodes and decodes public key without slashes', () {
+      const String raw = 'a/b+c==//test';
+      final String encoded = encodeShorebirdPublicKey(raw);
+      expect(encoded, isNot(contains('/')));
+      expect(decodeShorebirdPublicKey(<String, String>{kShorebirdPublicKey: encoded}), raw);
+    });
+    test('bakes release_version and app_id overrides', () {
+      final YamlDocument input = loadYamlDocument('app_id: 1-a\n');
+      final Map<String, dynamic> compiled = compileShorebirdYaml(
+        input.contents as YamlMap,
+        flavor: null,
+        publicKey: null,
+        releaseVersion: '1.2.3+4',
+        appId: 'override-app-id',
+      );
+      expect(compiled, <String, dynamic>{
+        'app_id': 'override-app-id',
+        'release_version': '1.2.3+4',
       });
     });
     test('edit in place', () {
@@ -99,7 +120,7 @@ base_url: https://example.com
       updateShorebirdYaml(
         'foo',
         tempFile.path,
-        environment: <String, String>{'SHOREBIRD_PUBLIC_KEY': 'MAYCAQcCAQM='},
+        publicKey: 'MAYCAQcCAQM=',
       );
       final String updatedContents = tempFile.readAsStringSync();
       // Order is not guaranteed, so parse as YAML to compare.
@@ -118,7 +139,7 @@ crash_reporting: true
         compileShorebirdYaml(
           withTrue.contents as YamlMap,
           flavor: null,
-          environment: <String, String>{},
+          publicKey: null,
         ),
         <String, dynamic>{'app_id': '1-a', 'crash_reporting': true},
       );
@@ -131,7 +152,7 @@ crash_reporting: false
         compileShorebirdYaml(
           withFalse.contents as YamlMap,
           flavor: null,
-          environment: <String, String>{},
+          publicKey: null,
         ),
         <String, dynamic>{'app_id': '1-a', 'crash_reporting': false},
       );
@@ -142,7 +163,7 @@ app_id: 1-a
       final Map<String, dynamic> compiledUnset = compileShorebirdYaml(
         withoutKey.contents as YamlMap,
         flavor: null,
-        environment: <String, String>{},
+        publicKey: null,
       );
       expect(compiledUnset, <String, dynamic>{'app_id': '1-a'});
       expect(compiledUnset.containsKey('crash_reporting'), isFalse);
@@ -157,7 +178,7 @@ app_id: 1-a
 app_id: 1-a
 crash_reporting: $value
 ''');
-        updateShorebirdYaml(null, tempFile.path, environment: <String, String>{});
+        updateShorebirdYaml(null, tempFile.path, publicKey: null);
         final YamlDocument updated = loadYamlDocument(tempFile.readAsStringSync());
         final YamlMap yamlMap = updated.contents as YamlMap;
         expect(yamlMap['app_id'], '1-a');

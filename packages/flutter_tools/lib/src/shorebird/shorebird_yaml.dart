@@ -12,7 +12,9 @@ import 'shorebird_public_key.dart';
 void updateShorebirdYaml(
   String? flavor,
   String shorebirdYamlPath, {
-  required Map<String, String> environment,
+  required String? publicKey,
+  String? releaseVersion,
+  String? appId,
 }) {
   final File shorebirdYaml = globals.fs.file(shorebirdYamlPath);
   if (!shorebirdYaml.existsSync()) {
@@ -23,7 +25,9 @@ void updateShorebirdYaml(
   final Map<String, dynamic> compiled = compileShorebirdYaml(
     yamlMap,
     flavor: flavor,
-    environment: environment,
+    publicKey: publicKey,
+    releaseVersion: releaseVersion,
+    appId: appId,
   );
   // Currently we write out over the same yaml file, we should fix this to
   // write to a new .json file instead and avoid naming confusion between the
@@ -56,10 +60,14 @@ String appIdForFlavor(YamlMap yamlMap, {required String? flavor}) {
 Map<String, dynamic> compileShorebirdYaml(
   YamlMap yamlMap, {
   required String? flavor,
-  required Map<String, String> environment,
+  required String? publicKey,
+  String? releaseVersion,
+  String? appId,
 }) {
-  final String appId = appIdForFlavor(yamlMap, flavor: flavor);
-  final Map<String, dynamic> compiled = <String, dynamic>{'app_id': appId};
+  final String resolvedAppId = (appId != null && appId.isNotEmpty)
+      ? appId
+      : appIdForFlavor(yamlMap, flavor: flavor);
+  final Map<String, dynamic> compiled = <String, dynamic>{'app_id': resolvedAppId};
   void copyIfSet(String key) {
     if (yamlMap[key] != null) {
       compiled[key] = yamlMap[key];
@@ -70,9 +78,11 @@ Map<String, dynamic> compileShorebirdYaml(
   copyIfSet('auto_update');
   copyIfSet('patch_verification');
   copyIfSet('crash_reporting');
-  final String? shorebirdPublicKeyEnvVar = environment['SHOREBIRD_PUBLIC_KEY'];
-  if (shorebirdPublicKeyEnvVar != null) {
-    compiled['patch_public_key'] = spkiPatchPublicKey(shorebirdPublicKeyEnvVar);
+  if (publicKey != null && publicKey.isNotEmpty) {
+    compiled['patch_public_key'] = spkiPatchPublicKey(publicKey);
+  }
+  if (releaseVersion != null && releaseVersion.isNotEmpty) {
+    compiled['release_version'] = releaseVersion;
   }
   return compiled;
 }

@@ -137,6 +137,18 @@ object BaseFlutterTaskHelper {
             baseFlutterTask.codeSizeDirectory?.let {
                 args("-dCodeSizeDirectory=$it")
             }
+            baseFlutterTask.shorebirdPublicKey?.let {
+                args("-dShorebirdPublicKey=$it")
+            }
+            baseFlutterTask.shorebirdDdMaxBytes?.let {
+                args("-dShorebirdDdMaxBytes=$it")
+            }
+            baseFlutterTask.shorebirdReleaseVersion?.let {
+                args("-dShorebirdReleaseVersion=$it")
+            }
+            baseFlutterTask.shorebirdAppId?.let {
+                args("-dShorebirdAppId=$it")
+            }
             baseFlutterTask.flavor?.let {
                 args("-dFlavor=$it")
             }

@@ -1534,6 +1534,15 @@ abstract class FlutterCommand extends Command<void> {
     _addFlutterVersionToDartDefines(globals.flutterVersion, dartDefines);
     _addFeatureFlagsToDartDefines(dartDefines);
 
+    // Shorebird-specific: read Shorebird build settings once into BuildInfo so
+    // rebuilds via Xcode, CMake, and Gradle reuse the exact normalized defines.
+    final String? shorebirdPublicKey = globals.platform.environment['SHOREBIRD_PUBLIC_KEY'];
+    final int shorebirdDdMaxBytes =
+        int.tryParse(globals.platform.environment['SHOREBIRD_DD_MAX_BYTES'] ?? '') ?? 0;
+    final String? shorebirdReleaseVersion =
+        globals.platform.environment['SHOREBIRD_RELEASE_VERSION'];
+    final String? shorebirdAppId = globals.platform.environment['SHOREBIRD_APP_ID'];
+
     return BuildInfo(
       buildMode,
       flavor,
@@ -1555,6 +1564,12 @@ abstract class FlutterCommand extends Command<void> {
       dartExperiments: experiments,
       performanceMeasurementFile: performanceMeasurementFile,
       shorebirdTraceFilePath: shorebirdTraceFilePath,
+      shorebirdPublicKey: (shorebirdPublicKey?.isEmpty ?? true) ? null : shorebirdPublicKey,
+      shorebirdDdMaxBytes: shorebirdDdMaxBytes > 0 ? shorebirdDdMaxBytes : null,
+      shorebirdReleaseVersion: (shorebirdReleaseVersion?.isEmpty ?? true)
+          ? null
+          : shorebirdReleaseVersion,
+      shorebirdAppId: (shorebirdAppId?.isEmpty ?? true) ? null : shorebirdAppId,
       nativeCache: nativeCache,
       packageConfigPath: packagesPath ?? packageConfigFile.path,
       codeSizeDirectory: codeSizeDirectory,

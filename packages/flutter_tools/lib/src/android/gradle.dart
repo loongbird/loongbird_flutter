@@ -919,6 +919,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
       command.add('-Ptarget=$target');
     }
     command.addAll(androidBuildInfo.buildInfo.toGradleConfig());
+    command.addAll(androidBuildInfo.buildInfo.toShorebirdAarGradleConfig());
     if (buildInfo.dartObfuscation && buildInfo.mode != BuildMode.release) {
       _logger.printStatus(
         'Dart obfuscation is not supported in ${buildInfo.mode.uppercaseFriendlyName}'

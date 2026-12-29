@@ -19,6 +19,7 @@ import 'convert.dart';
 import 'darwin/darwin.dart';
 import 'globals.dart' as globals;
 import 'runner/flutter_command.dart' show FlutterOptions;
+import 'shorebird/shorebird_defines.dart';
 
 /// Whether icon font subsetting is enabled by default.
 const kIconTreeShakerEnabledDefault = true;
@@ -45,6 +46,10 @@ class BuildInfo {
     required this.treeShakeIcons,
     this.performanceMeasurementFile,
     this.shorebirdTraceFilePath,
+    this.shorebirdPublicKey,
+    this.shorebirdDdMaxBytes,
+    this.shorebirdReleaseVersion,
+    this.shorebirdAppId,
     this.nativeCache = false,
     required this.packageConfigPath,
     this.codeSizeDirectory,
@@ -92,6 +97,10 @@ class BuildInfo {
       dartExperiments: dartExperiments,
       performanceMeasurementFile: performanceMeasurementFile,
       shorebirdTraceFilePath: shorebirdTraceFilePath,
+      shorebirdPublicKey: shorebirdPublicKey,
+      shorebirdDdMaxBytes: shorebirdDdMaxBytes,
+      shorebirdReleaseVersion: shorebirdReleaseVersion,
+      shorebirdAppId: shorebirdAppId,
       nativeCache: nativeCache,
       packageConfigPath: packageConfigPath ?? this.packageConfigPath,
       codeSizeDirectory: codeSizeDirectory,
@@ -188,6 +197,22 @@ class BuildInfo {
   /// Format JSON file here. Named `shorebird` to keep the fork's
   /// surface area visibly distinct from upstream Flutter.
   final String? shorebirdTraceFilePath;
+
+  /// Shorebird: the patch public key written into the generated shorebird.yaml,
+  /// read from the `SHOREBIRD_PUBLIC_KEY` environment variable.
+  final String? shorebirdPublicKey;
+
+  /// Shorebird: the cap on the iOS/macOS DD table, read from the
+  /// `SHOREBIRD_DD_MAX_BYTES` environment variable. Null means no DD pass.
+  final int? shorebirdDdMaxBytes;
+
+  /// Shorebird: an add-to-app module's release version, written into the
+  /// generated shorebird.yaml as `release_version`.
+  final String? shorebirdReleaseVersion;
+
+  /// Shorebird: a flavored add-to-app module's app ID override, written into
+  /// the generated shorebird.yaml as `app_id`.
+  final String? shorebirdAppId;
 
   /// Whether to reuse cached native build shells locally when native inputs
   /// are unchanged. Not forwarded into build system defines or Gradle/Xcode
@@ -392,6 +417,11 @@ class BuildInfo {
       kBuildNumber: ?buildNumber,
       kFlavor: ?flavor,
       if (useLocalCanvasKit) kUseLocalCanvasKitFlag: useLocalCanvasKit.toString(),
+      if (shorebirdPublicKey != null)
+        kShorebirdPublicKey: encodeShorebirdPublicKey(shorebirdPublicKey!),
+      if (shorebirdDdMaxBytes != null) kShorebirdDdMaxBytes: shorebirdDdMaxBytes.toString(),
+      kShorebirdReleaseVersion: ?shorebirdReleaseVersion,
+      kShorebirdAppId: ?shorebirdAppId,
     };
   }
 
@@ -417,6 +447,12 @@ class BuildInfo {
       'PACKAGE_CONFIG': packageConfigPath,
       'CODE_SIZE_DIRECTORY': ?codeSizeDirectory,
       'FLAVOR': ?flavor,
+      if (shorebirdPublicKey != null)
+        'SHOREBIRD_ENCODED_PUBLIC_KEY': encodeShorebirdPublicKey(shorebirdPublicKey!),
+      if (shorebirdDdMaxBytes != null)
+        'SHOREBIRD_BUILD_DD_MAX_BYTES': shorebirdDdMaxBytes.toString(),
+      'SHOREBIRD_RELEASE_VERSION': ?shorebirdReleaseVersion,
+      'SHOREBIRD_APP_ID': ?shorebirdAppId,
     };
   }
 
@@ -439,8 +475,19 @@ class BuildInfo {
       if (performanceMeasurementFile != null)
         '-Pperformance-measurement-file=$performanceMeasurementFile',
       if (codeSizeDirectory != null) '-Pcode-size-directory=$codeSizeDirectory',
+      if (shorebirdPublicKey != null)
+        '-Pshorebird-public-key=${encodeShorebirdPublicKey(shorebirdPublicKey!)}',
+      if (shorebirdDdMaxBytes != null) '-Pshorebird-dd-max-bytes=$shorebirdDdMaxBytes',
       for (final String projectArg in androidProjectArgs) '-P$projectArg',
       if (androidGradleProjectCacheDir != null) '--project-cache-dir=$androidGradleProjectCacheDir',
+    ];
+  }
+
+  /// Gradle project properties passed only for add-to-app AAR builds.
+  List<String> toShorebirdAarGradleConfig() {
+    return <String>[
+      if (shorebirdReleaseVersion != null) '-Pshorebird-release-version=$shorebirdReleaseVersion',
+      if (shorebirdAppId != null) '-Pshorebird-app-id=$shorebirdAppId',
     ];
   }
 }

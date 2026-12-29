@@ -38,6 +38,10 @@ inputs:
     description: Optional rustup target triple to install
     required: false
     default: ''
+  ensure-metal-toolchain:
+    description: Download Xcode Metal Toolchain when missing on macOS (Xcode 26+)
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -86,6 +90,20 @@ runs:
       shell: bash
       run: |
         command -v ninja >/dev/null 2>&1 || brew install ninja
+
+    - name: Ensure Metal Toolchain (macOS / Xcode 26+)
+      if: ${{ inputs.ensure-metal-toolchain == 'true' && runner.os == 'macOS' }}
+      shell: bash
+      run: |
+        for try in 1 2 3; do
+          if xcrun metal --version >/dev/null 2>&1; then
+            xcrun metal --version
+            exit 0
+          fi
+          echo "Metal Toolchain not found; downloading via xcodebuild ($try/3)..."
+          xcodebuild -downloadComponent MetalToolchain || sleep 15
+        done
+        xcrun metal --version
 
     - name: Configure git auth & depot_tools (Unix)
       if: ${{ runner.os != 'Windows' }}

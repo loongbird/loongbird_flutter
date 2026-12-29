@@ -103,6 +103,7 @@ jobs:
           github-token: ${{ secrets.LOONGBIRD_GITHUB_TOKEN }}
           install-ninja-brew: 'true'
           rust-target: aarch64-apple-darwin
+          ensure-metal-toolchain: 'true'
 
       - name: Setup sccache & Rust build caches
         uses: ./.github/actions/setup-build-cache
@@ -236,7 +237,7 @@ jobs:
   macos-x64:
     if: ${{ inputs.targets == 'all' || inputs.targets == 'macos-x64' }}
     runs-on: ${{ inputs.macos_x64_runner || 'macos-15-intel' }}
-    timeout-minutes: 240
+    timeout-minutes: 330
     name: '🍏 macOS x64 Engine Build & 5-Run RSA-2048 Verification'
     steps:
       - name: Checkout loongbird_flutter
@@ -250,6 +251,7 @@ jobs:
           github-token: ${{ secrets.LOONGBIRD_GITHUB_TOKEN }}
           install-ninja-brew: 'true'
           rust-target: x86_64-apple-darwin
+          ensure-metal-toolchain: 'true'
 
       - name: Setup sccache & Rust build caches
         uses: ./.github/actions/setup-build-cache
@@ -573,7 +575,7 @@ jobs:
   ios-arm64:
     if: ${{ inputs.targets == 'all' || inputs.targets == 'ios-arm64' }}
     runs-on: ${{ inputs.macos_x64_runner || 'macos-15-intel' }}
-    timeout-minutes: 240
+    timeout-minutes: 330
     name: '📱 iOS ARM64 Release Engine (artifacts.zip + dSYM) & 2-Pass DD Linker Verification'
     steps:
       - name: Checkout loongbird_flutter
@@ -588,6 +590,7 @@ jobs:
           download-dart-sdk: 'True'
           install-ninja-brew: 'true'
           rust-target: aarch64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
+          ensure-metal-toolchain: 'true'
 
       - name: Setup sccache & Rust build caches
         uses: ./.github/actions/setup-build-cache

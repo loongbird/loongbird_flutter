@@ -1,6 +1,9 @@
 #ifndef FLUTTER_SHELL_COMMON_SHOREBIRD_SHOREBIRD_H_
 #define FLUTTER_SHELL_COMMON_SHOREBIRD_SHOREBIRD_H_
 
+#include <optional>
+#include <string>
+
 #include "flutter/common/settings.h"
 #include "flutter/fml/memory/ref_ptr.h"
 #include "shell/platform/embedder/embedder.h"
@@ -53,6 +56,12 @@ void ConfigureShorebird(std::string code_cache_path,
 /// Used for reading app_id from shorebird.yaml.
 /// Exposed for testing.
 std::string GetValueFromYaml(const std::string& yaml, const std::string& key);
+
+/// Reads the release's version from the contents of the version.json that
+/// flutter_tools bundles with the app's assets. |build_number| is empty when
+/// the app's pubspec version has none (`version: 1.0.0`), as flutter_tools then
+/// leaves the key out. Returns nullopt when there is no version to read.
+std::optional<ReleaseVersion> ParseVersionJson(const std::string& json);
 
 }  // namespace flutter
 

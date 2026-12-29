@@ -197,6 +197,7 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
   config.code_cache_dir = code_cache_dir;
   config.file_callbacks = ShorebirdFileCallbacks();
   config.yaml_config = args.shorebird_yaml;
+  config.host_bundle_id = args.host_bundle_id;
 
   bool init_result = shorebird::Updater::Instance().Init(config);
 
@@ -241,7 +242,8 @@ void ConfigureShorebird(std::string code_cache_path,
                         Settings& settings,
                         const std::string& shorebird_yaml,
                         const std::string& version,
-                        const std::string& version_code) {
+                        const std::string& version_code,
+                        const std::string& host_bundle_id) {
   // If you are crashing here, you probably are running Shorebird in a Debug
   // config, where the AOT snapshot won't be linked into the process, and thus
   // lookups will fail.  Change your Scheme to Release to fix:
@@ -269,6 +271,7 @@ void ConfigureShorebird(std::string code_cache_path,
   config.code_cache_dir = code_cache_dir;
   config.file_callbacks = ShorebirdFileCallbacks();
   config.yaml_config = shorebird_yaml;
+  config.host_bundle_id = host_bundle_id;
 
   bool init_result = shorebird::Updater::Instance().Init(config);
 

@@ -7,6 +7,7 @@ import 'package:yaml_edit/yaml_edit.dart';
 
 import '../base/file_system.dart';
 import '../globals.dart' as globals;
+import 'shorebird_public_key.dart';
 
 void updateShorebirdYaml(
   String? flavor,
@@ -71,7 +72,7 @@ Map<String, dynamic> compileShorebirdYaml(
   copyIfSet('crash_reporting');
   final String? shorebirdPublicKeyEnvVar = environment['SHOREBIRD_PUBLIC_KEY'];
   if (shorebirdPublicKeyEnvVar != null) {
-    compiled['patch_public_key'] = shorebirdPublicKeyEnvVar;
+    compiled['patch_public_key'] = spkiPatchPublicKey(shorebirdPublicKeyEnvVar);
   }
   return compiled;
 }

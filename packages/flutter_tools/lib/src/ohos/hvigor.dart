@@ -23,6 +23,8 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../globals.dart' as globals;
 import '../project.dart';
+import '../shorebird/native_build_cache_session.dart';
+import '../shorebird/ohos_native_build_cache_hook.dart';
 import 'application_package.dart';
 import 'hvigor_utils.dart';
 import 'ohos_builder.dart';
@@ -402,6 +404,7 @@ class OhosHvigorBuilder implements OhosBuilder {
     required FileSystem fileSystem,
   }) : _logger = logger,
        _fileSystem = fileSystem,
+       _processManager = processManager,
        _processUtils = ProcessUtils(logger: logger, processManager: processManager),
        _ohosDartBuilder = OhosDartBuilder(
          logger: logger,
@@ -410,6 +413,7 @@ class OhosHvigorBuilder implements OhosBuilder {
        );
 
   final Logger _logger;
+  final ProcessManager _processManager;
   final ProcessUtils _processUtils;
   final FileSystem _fileSystem;
 
@@ -457,6 +461,47 @@ class OhosHvigorBuilder implements OhosBuilder {
       await setHcppEnableFlag(ohosProject, ohosBuildInfo);
     }
 
+    final BuildInfo buildInfo = ohosBuildInfo.buildInfo;
+    final String resolvedFlavor = getFlavor(ohosProject.getBuildProfileFile(), buildInfo.flavor);
+    final bool shouldCodesign = ohosBuildInfo.shouldCodesign ?? true;
+    final File expectedBundleFile = OhosProject.getSignedFile(
+      modulePath: ohosProject.mainModuleDirectory.path,
+      moduleName: ohosProject.mainModuleName,
+      flavor: resolvedFlavor,
+      shouldCodesign: shouldCodesign,
+    );
+    final File outputHap = globals.fs.file(
+      globals.fs.path.join(
+        ohosProject.parent.buildDirectory.path,
+        'ohos',
+        'hap',
+        expectedBundleFile.basename,
+      ),
+    );
+    final NativeBuildCacheSession<File>? cacheSession = startOhosNativeBuildCache(
+      project: project,
+      ohosBuildInfo: ohosBuildInfo,
+      target: target,
+      outputHap: outputHap,
+      fileSystem: _fileSystem,
+      platform: globals.platform,
+      processManager: _processManager,
+      logger: _logger,
+      harmonySdk: globals.hmosSdk ?? globals.harmonySdk,
+    );
+    final File? cachedHap = await cacheSession?.tryRestore();
+    if (cachedHap != null) {
+      status.stop();
+      final appSize = (buildInfo.mode == BuildMode.debug)
+          ? ''
+          : ' (${getSizeAsPlatformMB(cachedHap.lengthSync())})';
+      _logger.printStatus(
+        '${_logger.terminal.successMark} Built ${_fileSystem.path.relative(cachedHap.path)}$appSize.',
+        color: TerminalColor.green,
+      );
+      return;
+    }
+
     await assembleHsps(_processUtils, project, ohosBuildInfo, _logger, target);
     final String hvigorwPath = getHvigorwPath(ohosRootPath, checkMod: true);
 
@@ -465,7 +510,7 @@ class OhosHvigorBuilder implements OhosBuilder {
       processUtils: _processUtils,
       ohosRootPath: ohosRootPath,
       hvigorwPath: hvigorwPath,
-      flavor: getFlavor(ohosProject.getBuildProfileFile(), ohosBuildInfo.buildInfo.flavor),
+      flavor: resolvedFlavor,
       ohosBuildInfo: ohosBuildInfo,
       target: target,
       logger: _logger,
@@ -479,11 +524,10 @@ class OhosHvigorBuilder implements OhosBuilder {
       checkOhosSignedInfo(ohosProject);
     }
 
-    final BuildInfo buildInfo = ohosBuildInfo.buildInfo;
     File bundleFile = OhosProject.getSignedFile(
       modulePath: ohosProject.mainModuleDirectory.path,
       moduleName: ohosProject.mainModuleName,
-      flavor: getFlavor(ohosProject.getBuildProfileFile(), buildInfo.flavor),
+      flavor: resolvedFlavor,
       throwOnMissing: true,
       shouldCodesign: ohosBuildInfo.shouldCodesign!,
     );
@@ -494,7 +538,23 @@ class OhosHvigorBuilder implements OhosBuilder {
         'hap',
         bundleFile.basename,
       );
+      ensureParentExists(outputPath);
       bundleFile = bundleFile.copySync(outputPath);
+    }
+    if (cacheSession != null) {
+      final File cacheSource;
+      if (shouldCodesign) {
+        final File unsignedCandidate = OhosProject.getSignedFile(
+          modulePath: ohosProject.mainModuleDirectory.path,
+          moduleName: ohosProject.mainModuleName,
+          flavor: resolvedFlavor,
+          shouldCodesign: false,
+        );
+        cacheSource = unsignedCandidate.existsSync() ? unsignedCandidate : bundleFile;
+      } else {
+        cacheSource = bundleFile;
+      }
+      cacheSession.populate(cacheSource);
     }
     final appSize = (buildInfo.mode == BuildMode.debug)
         ? '' // Don't display the size when building a debug variant.

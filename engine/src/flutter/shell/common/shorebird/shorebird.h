@@ -27,17 +27,21 @@ struct ShorebirdConfigArgs {
   std::string release_app_library_path;
   std::string shorebird_yaml;
   ReleaseVersion release_version;
+  /// The host app's bundle identifier, or empty where unavailable.
+  std::string host_bundle_id;
 
   ShorebirdConfigArgs(std::string code_cache_path,
                       std::string app_storage_path,
                       std::string release_app_library_path,
                       std::string shorebird_yaml,
-                      ReleaseVersion release_version)
+                      ReleaseVersion release_version,
+                      std::string host_bundle_id = "")
       : code_cache_path(code_cache_path),
         app_storage_path(app_storage_path),
         release_app_library_path(release_app_library_path),
         shorebird_yaml(shorebird_yaml),
-        release_version(release_version) {}
+        release_version(release_version),
+        host_bundle_id(std::move(host_bundle_id)) {}
 };
 
 /// Newer api, used by Desktop implementations.
@@ -51,7 +55,8 @@ void ConfigureShorebird(std::string code_cache_path,
                         Settings& settings,
                         const std::string& shorebird_yaml,
                         const std::string& version,
-                        const std::string& version_code);
+                        const std::string& version_code,
+                        const std::string& host_bundle_id = "");
 
 /// Used for reading app_id from shorebird.yaml.
 /// Exposed for testing.

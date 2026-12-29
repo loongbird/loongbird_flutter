@@ -194,7 +194,8 @@ bool RealUpdater::DoInit(const AppConfig& config) {
   params.original_libapp_paths_size = static_cast<int>(c_paths.size());
   params.app_storage_dir = config.app_storage_dir.c_str();
   params.code_cache_dir = config.code_cache_dir.c_str();
-  params.host_bundle_id = nullptr;
+  params.host_bundle_id =
+      config.host_bundle_id.empty() ? nullptr : config.host_bundle_id.c_str();
 
   // Convert our FileCallbacks to the Rust struct
   ::FileCallbacks rust_callbacks;
@@ -280,6 +281,7 @@ bool MockUpdater::DoInit(const AppConfig& config) {
   init_count_++;
   last_release_version_ = config.release_version;
   last_yaml_config_ = config.yaml_config;
+  last_host_bundle_id_ = config.host_bundle_id;
   call_log_.push_back("Init");
   return init_result_;
 }

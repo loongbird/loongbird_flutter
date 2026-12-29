@@ -83,6 +83,10 @@ struct AppConfig {
 
   /// YAML configuration from shorebird.yaml.
   std::string yaml_config;
+
+  /// The host app's bundle identifier (Android package name, iOS bundle ID),
+  /// or empty where the platform doesn't pass one.
+  std::string host_bundle_id;
 };
 
 /// Abstract interface for the Shorebird updater.
@@ -291,6 +295,9 @@ class MockUpdater : public Updater {
     return last_release_version_;
   }
   const std::string& last_yaml_config() const { return last_yaml_config_; }
+  const std::string& last_host_bundle_id() const {
+    return last_host_bundle_id_;
+  }
 
   // Test configuration
   void set_init_result(bool value) { init_result_ = value; }
@@ -326,6 +333,7 @@ class MockUpdater : public Updater {
   std::string next_boot_patch_assets_dir_;
   std::string last_release_version_;
   std::string last_yaml_config_;
+  std::string last_host_bundle_id_;
   std::vector<CrashReport> crash_reports_;
   std::vector<std::string> call_log_;
 };

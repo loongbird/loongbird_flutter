@@ -555,13 +555,11 @@ std::optional<RunConfiguration> OHOSShellHolder::BuildRunConfiguration(
   }
 
   RunConfiguration config(std::move(isolate_configuration));
-  if (shorebird::Updater::IsInitialized()) {
-    std::string patch_assets_dir =
-        shorebird::Updater::Instance().NextBootPatchAssetsDir();
-    if (!patch_assets_dir.empty()) {
-      config.AddAssetResolver(std::make_unique<ShorebirdAssetResolver>(
-          std::move(patch_assets_dir)));
-    }
+  // Shorebird: the running patch's assets come ahead of the release's.
+  std::string patch_assets_dir = shorebird::Updater::BootPatchAssetsDir();
+  if (!patch_assets_dir.empty()) {
+    config.AddAssetResolver(
+        std::make_unique<ShorebirdAssetResolver>(std::move(patch_assets_dir)));
   }
   config.AddAssetResolver(asset_provider_->Clone());
 

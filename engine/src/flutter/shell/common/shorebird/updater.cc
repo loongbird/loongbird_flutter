@@ -103,9 +103,10 @@ std::vector<uint64_t> ParseVirtPcOffsets(std::string_view stack_trace) {
 // Static member definitions
 std::unique_ptr<Updater> Updater::instance_;
 std::mutex Updater::instance_mutex_;
-std::atomic<bool> Updater::launch_started_{false};
-std::atomic<bool> Updater::launch_completed_{false};
-std::atomic<bool> Updater::initialized_{false};
+std::mutex Updater::launch_mutex_;
+std::atomic<LaunchMachine> Updater::launch_machine_{LaunchMachine{}};
+std::mutex Updater::boot_patch_mutex_;
+std::optional<BootPatch> Updater::boot_patch_;
 
 Updater& Updater::Instance() {
   std::lock_guard<std::mutex> lock(instance_mutex_);
@@ -130,50 +131,128 @@ void Updater::ResetInstanceForTesting() {
 }
 
 void Updater::ResetLaunchStateForTesting() {
-  launch_started_.store(false);
-  launch_completed_.store(false);
-  initialized_.store(false);
+  {
+    std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+    boot_patch_.reset();
+  }
+  std::lock_guard<std::mutex> lock(launch_mutex_);
+  launch_machine_.store(LaunchMachine{});
 }
 
 bool Updater::Init(const AppConfig& config) {
   bool result = DoInit(config);
   if (result) {
-    initialized_.store(true);
+    HandleLaunchEvent(LaunchEvent::kConfigure);
   }
   return result;
 }
 
 bool Updater::IsInitialized() {
-  return initialized_.load();
+  return launch_machine_.load().configured;
+}
+
+BootPatch Updater::ChooseBootPatch() {
+  std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+  if (boot_patch_.has_value()) {
+    return *boot_patch_;
+  }
+  ValidateNextBootPatch();
+  // Kept even if Init failed: an iOS launch before the device's first unlock
+  // can't read the updater's state, and runs the release for the life of the
+  // process, whatever a later engine could read.
+  boot_patch_ = BootPatch{NextBootPatchPath(), NextBootPatchAssetsDir()};
+  return *boot_patch_;
+}
+
+void Updater::ForgetBootPatch() {
+  std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+  if (boot_patch_) {
+    boot_patch_ = BootPatch{};
+  }
+}
+
+std::string Updater::BootPatchAssetsDir() {
+  if (!IsInitialized()) {
+    return "";
+  }
+  std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+  return boot_patch_ ? boot_patch_->assets_dir : "";
 }
 
 void Updater::ReportLaunchStart() {
-  // Guard: only the first engine in a process should promote next_boot →
-  // current_boot in the Rust updater. See class-level comment for rationale.
-  bool expected = false;
-  if (!launch_started_.compare_exchange_strong(expected, true)) {
-    return;
-  }
-  DoReportLaunchStart();
+  HandleLaunchEvent(LaunchEvent::kLaunchStart);
+}
+
+void Updater::ReportLaunchPaused() {
+  HandleLaunchEvent(LaunchEvent::kShellBuilt);
+}
+
+void Updater::ReportLaunchResumed() {
+  HandleLaunchEvent(LaunchEvent::kRunBegin);
 }
 
 void Updater::ReportLaunchSuccess() {
-  // Guard: only report success once per process. Subsequent engines reuse
-  // the same patch and don't need to re-confirm the boot.
-  bool expected = false;
-  if (!launch_completed_.compare_exchange_strong(expected, true)) {
-    return;
-  }
-  DoReportLaunchSuccess();
+  HandleLaunchEvent(LaunchEvent::kRunSucceeded);
 }
 
 void Updater::ReportLaunchFailure() {
-  // Guard: only report failure once per process.
-  bool expected = false;
-  if (!launch_completed_.compare_exchange_strong(expected, true)) {
+  // Even if an outcome was already reported: a later window's load can fail.
+  ForgetBootPatch();
+  HandleLaunchEvent(LaunchEvent::kLaunchFailed);
+}
+
+void Updater::ReportRunFailure() {
+  HandleLaunchEvent(LaunchEvent::kRunFailed);
+}
+
+void Updater::HandleLaunchEvent(LaunchEvent event) {
+  const LaunchMachine seen = launch_machine_.load();
+  const LaunchTransition fast = NextLaunchState(seen, event);
+  if (fast.actions == kNoAction && fast.next == seen) {
     return;
   }
-  DoReportLaunchFailure();
+
+  uint32_t actions;
+  {
+    std::lock_guard<std::mutex> lock(launch_mutex_);
+    const LaunchTransition transition =
+        NextLaunchState(launch_machine_.load(), event);
+    launch_machine_.store(transition.next);
+    actions = transition.actions;
+    if (actions & kForwardStart) {
+      DoReportLaunchStart();
+    }
+    if (actions & kForwardPaused) {
+      DoReportLaunchPaused();
+    }
+    if (actions & kForwardResumed) {
+      DoReportLaunchResumed();
+    }
+    if (actions & kForwardSuccess) {
+      DoReportLaunchSuccess();
+    }
+    if (actions & kForwardFailure) {
+      DoReportLaunchFailure();
+    }
+  }
+
+  if (actions & kForwardFailure) {
+    ForgetBootPatch();
+  }
+
+  if (actions & kUpdaterNotConfigured) {
+    FML_LOG(INFO) << "Shorebird updater not configured, not checking for "
+                     "updates.";
+  }
+  if (actions & kStartUpdateThread) {
+    if (ShouldAutoUpdate()) {
+      FML_LOG(INFO) << "Starting Shorebird update";
+      StartUpdateThread();
+    } else {
+      FML_LOG(INFO)
+          << "Shorebird auto_update disabled, not checking for updates.";
+    }
+  }
 }
 
 #if SHOREBIRD_PLATFORM_SUPPORTED
@@ -235,6 +314,14 @@ std::string RealUpdater::NextBootPatchAssetsDir() {
 
 void RealUpdater::DoReportLaunchStart() {
   shorebird_report_launch_start();
+}
+
+void RealUpdater::DoReportLaunchPaused() {
+  shorebird_report_launch_paused();
+}
+
+void RealUpdater::DoReportLaunchResumed() {
+  shorebird_report_launch_resumed();
 }
 
 void RealUpdater::DoReportLaunchSuccess() {
@@ -306,6 +393,16 @@ void MockUpdater::DoReportLaunchStart() {
   call_log_.push_back("ReportLaunchStart");
 }
 
+void MockUpdater::DoReportLaunchPaused() {
+  launch_paused_count_++;
+  call_log_.push_back("ReportLaunchPaused");
+}
+
+void MockUpdater::DoReportLaunchResumed() {
+  launch_resumed_count_++;
+  call_log_.push_back("ReportLaunchResumed");
+}
+
 void MockUpdater::DoReportLaunchSuccess() {
   launch_success_count_++;
   call_log_.push_back("ReportLaunchSuccess");
@@ -354,6 +451,8 @@ void MockUpdater::Reset() {
   init_count_ = 0;
   validate_count_ = 0;
   launch_start_count_ = 0;
+  launch_paused_count_ = 0;
+  launch_resumed_count_ = 0;
   launch_success_count_ = 0;
   launch_failure_count_ = 0;
   start_update_thread_count_ = 0;
@@ -365,6 +464,7 @@ void MockUpdater::Reset() {
   next_boot_patch_assets_dir_.clear();
   last_release_version_.clear();
   last_yaml_config_.clear();
+  last_host_bundle_id_.clear();
   crash_reports_.clear();
   call_log_.clear();
 }

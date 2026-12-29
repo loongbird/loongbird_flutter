@@ -541,10 +541,12 @@ Shell::Shell(DartVMRef vm,
   // In add-to-app, subsequent engines are silently ignored since they
   // boot from the same snapshot that was already reported on.
   // On unsupported platforms, NoOpUpdater handles these calls gracefully.
+  // Report shell built (paused) to the Shorebird updater; RunEngine resumes
+  // it and reports the outcome once the root isolate launches.
   if (!vm_) {
     shorebird::Updater::Instance().ReportLaunchFailure();
   } else {
-    shorebird::Updater::Instance().ReportLaunchSuccess();
+    shorebird::Updater::Instance().ReportLaunchPaused();
   }
   FML_CHECK(!settings.enable_software_rendering || !settings.enable_impeller)
       << "Software rendering is incompatible with Impeller.";
@@ -818,9 +820,14 @@ void Shell::RunEngine(
               result(Engine::RunStatus::Failure);
               return;
             }
+            // Shorebird: arm the patch again for the root isolate launch.
+            shorebird::Updater::Instance().ReportLaunchResumed();
             auto run_result = weak_engine->Run(std::move(run_configuration));
             if (run_result == flutter::Engine::RunStatus::Failure) {
               FML_LOG(ERROR) << "Could not launch engine with configuration.";
+              shorebird::Updater::Instance().ReportRunFailure();
+            } else {
+              shorebird::Updater::Instance().ReportLaunchSuccess();
             }
 
             result(run_result);

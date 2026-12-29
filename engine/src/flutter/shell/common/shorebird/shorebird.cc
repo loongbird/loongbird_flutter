@@ -199,40 +199,21 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
   config.yaml_config = args.shorebird_yaml;
   config.host_bundle_id = args.host_bundle_id;
 
-  bool init_result = shorebird::Updater::Instance().Init(config);
-
-  // We do not support synchronous updates on launch, it's a terrible UX.
-  // Users can implement custom check-for-updates using
-  // package:shorebird_code_push.
-  // https://github.com/shorebirdtech/shorebird/issues/950
+  bool init_result = shorebird::Updater::Instance().Init(config) ||
+                     shorebird::Updater::IsInitialized();
 
   FML_LOG(INFO) << "Checking for active patch";
-  shorebird::Updater::Instance().ValidateNextBootPatch();
-  std::string active_path = shorebird::Updater::Instance().NextBootPatchPath();
-  if (!active_path.empty()) {
-    patch_path = active_path;
+  patch_path = shorebird::Updater::Instance().ChooseBootPatch().code_path;
+  if (!patch_path.empty()) {
     FML_LOG(INFO) << "Shorebird updater: patch path: " << patch_path;
   } else {
     FML_LOG(INFO) << "Shorebird updater: no active patch.";
   }
 
-  // Note: shorebird_report_launch_start() is now called from TryLoadFromPatch()
-  // in runtime/shorebird/patch_cache.cc, right before the patched snapshot is
-  // actually loaded. This fixes issues with FlutterEngineGroup and other cases
-  // where ConfigureShorebird() is called but no Shell is created.
-  if (!init_result) {
-    return false;
-  }
-
-  if (shorebird::Updater::Instance().ShouldAutoUpdate()) {
-    FML_LOG(INFO) << "Starting Shorebird update";
-    shorebird::Updater::Instance().StartUpdateThread();
-  } else {
-    FML_LOG(INFO)
-        << "Shorebird auto_update disabled, not checking for updates.";
-  }
-
-  return true;
+  // The update thread starts from the LaunchMachine once the Shell is built
+  // (or on the run outcome), so add-to-app engines built and never run still
+  // check for updates without racing snapshot selection.
+  return init_result;
 }
 
 bool LoadPatchOrBase(const std::string& patch_path,
@@ -292,20 +273,17 @@ void ConfigureShorebird(std::string code_cache_path,
   config.yaml_config = shorebird_yaml;
   config.host_bundle_id = host_bundle_id;
 
-  bool init_result = shorebird::Updater::Instance().Init(config);
-
-  // We do not support synchronous updates on launch, it's a terrible UX.
-  // Users can implement custom check-for-updates using
-  // package:shorebird_code_push.
-  // https://github.com/shorebirdtech/shorebird/issues/950
+  shorebird::Updater::Instance().Init(config);
 
   // We only set the base snapshot on iOS for now.
 #if SHOREBIRD_USE_INTERPRETER
-  SetBaseSnapshot(settings);
+  if (!vm_snapshot) {
+    SetBaseSnapshot(settings);
+  }
 #endif
 
-  shorebird::Updater::Instance().ValidateNextBootPatch();
-  std::string active_path = shorebird::Updater::Instance().NextBootPatchPath();
+  std::string active_path =
+      shorebird::Updater::Instance().ChooseBootPatch().code_path;
   if (!active_path.empty()) {
     FML_LOG(INFO) << "Shorebird updater: active path: " << active_path;
 
@@ -323,22 +301,8 @@ void ConfigureShorebird(std::string code_cache_path,
     FML_LOG(INFO) << "Shorebird updater: no active patch.";
   }
 
-  // Note: shorebird_report_launch_start() is now called from TryLoadFromPatch()
-  // in runtime/shorebird/patch_cache.cc, right before the patched snapshot is
-  // actually loaded. This fixes issues with FlutterEngineGroup and other cases
-  // where ConfigureShorebird() is called but no Shell is created.
-
-  if (!init_result) {
-    return;
-  }
-
-  if (shorebird::Updater::Instance().ShouldAutoUpdate()) {
-    FML_LOG(INFO) << "Starting Shorebird update";
-    shorebird::Updater::Instance().StartUpdateThread();
-  } else {
-    FML_LOG(INFO)
-        << "Shorebird auto_update disabled, not checking for updates.";
-  }
+  // The update thread starts from the LaunchMachine once the Shell is built
+  // (or on the run outcome).
 }
 
 void* FileCallbacksImpl::Open() {

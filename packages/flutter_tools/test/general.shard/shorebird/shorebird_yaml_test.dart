@@ -73,14 +73,14 @@ patch_verification: strict
       final Map<String, dynamic> compiled2 = compileShorebirdYaml(
         yamlMap,
         flavor: 'foo',
-        environment: <String, String>{'SHOREBIRD_PUBLIC_KEY': '4-a'},
+        environment: <String, String>{'SHOREBIRD_PUBLIC_KEY': 'MAYCAQcCAQM='},
       );
       expect(compiled2, <String, dynamic>{
         'app_id': '2-a',
         'auto_update': false,
         'base_url': 'https://example.com',
         'patch_verification': 'strict',
-        'patch_public_key': '4-a',
+        'patch_public_key': 'MBowDQYJKoZIhvcNAQEBBQADCQAwBgIBBwIBAw==',
       });
     });
     test('edit in place', () {
@@ -99,7 +99,7 @@ base_url: https://example.com
       updateShorebirdYaml(
         'foo',
         tempFile.path,
-        environment: <String, String>{'SHOREBIRD_PUBLIC_KEY': '4-a'},
+        environment: <String, String>{'SHOREBIRD_PUBLIC_KEY': 'MAYCAQcCAQM='},
       );
       final String updatedContents = tempFile.readAsStringSync();
       // Order is not guaranteed, so parse as YAML to compare.

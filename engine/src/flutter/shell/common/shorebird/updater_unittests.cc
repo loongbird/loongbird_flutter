@@ -178,6 +178,127 @@ TEST_F(UpdaterTest, ResetLaunchStateReenablesGuards) {
   EXPECT_EQ(mock_->launch_success_count(), 2);
 }
 
+TEST_F(UpdaterTest, ShellBuiltStartsUpdateThreadAfterPausedIsForwarded) {
+  mock_->set_should_auto_update(true);
+  EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ReportLaunchStart();
+  EXPECT_EQ(mock_->start_update_thread_count(), 0);
+
+  Updater::Instance().ReportLaunchPaused();
+
+  const std::vector<std::string> expected = {
+      "Init", "ReportLaunchStart", "ReportLaunchPaused", "ShouldAutoUpdate",
+      "StartUpdateThread"};
+  EXPECT_EQ(mock_->call_log(), expected);
+
+  Updater::Instance().ReportLaunchResumed();
+  Updater::Instance().ReportLaunchSuccess();
+  EXPECT_EQ(mock_->launch_success_count(), 1);
+  EXPECT_EQ(mock_->start_update_thread_count(), 1);
+}
+
+TEST_F(UpdaterTest, ShellBuiltHonorsAutoUpdateDisabled) {
+  mock_->set_should_auto_update(false);
+  EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchPaused();
+
+  EXPECT_EQ(mock_->start_update_thread_count(), 0);
+}
+
+TEST_F(UpdaterTest, BootPatchIsChosenOnceAndForgetsToReleaseOnFailure) {
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "");
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+  const BootPatch first = Updater::Instance().ChooseBootPatch();
+  EXPECT_EQ(first.code_path, "/patches/1/dlc.vmcode");
+  EXPECT_EQ(first.assets_dir, "/patches/1/assets");
+
+  mock_->set_next_boot_patch_path("/patches/2/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/2/assets");
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "/patches/1/assets");
+  const BootPatch second = Updater::Instance().ChooseBootPatch();
+  EXPECT_EQ(second.code_path, "/patches/1/dlc.vmcode");
+  EXPECT_EQ(second.assets_dir, "/patches/1/assets");
+
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchFailure();
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path, "");
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "");
+}
+
+TEST_F(UpdaterTest, RunFailureLeavesNoPatchAndKeepsOneUpdateThread) {
+  mock_->set_should_auto_update(true);
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ChooseBootPatch();
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchPaused();
+  Updater::Instance().ReportLaunchResumed();
+  Updater::Instance().ReportRunFailure();
+
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path, "");
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "");
+  EXPECT_EQ(mock_->launch_failure_count(), 1);
+  EXPECT_EQ(mock_->start_update_thread_count(), 1);
+}
+
+TEST_F(UpdaterTest, RunFailureAfterSuccessKeepsThePatch) {
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ChooseBootPatch();
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchSuccess();
+  Updater::Instance().ReportRunFailure();
+
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path,
+            "/patches/1/dlc.vmcode");
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "/patches/1/assets");
+}
+
+TEST_F(UpdaterTest, ChoiceSticksWhenInitFailed) {
+  mock_->set_init_result(false);
+  ASSERT_FALSE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ChooseBootPatch();
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path, "");
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "");
+}
+
+TEST_F(UpdaterTest, RunFailureStartsUpdateThreadIfNotStarted) {
+  mock_->set_should_auto_update(true);
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchPaused();
+  EXPECT_EQ(mock_->start_update_thread_count(), 0);
+
+  EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ReportRunFailure();
+
+  EXPECT_EQ(mock_->launch_failure_count(), 1);
+  EXPECT_EQ(mock_->start_update_thread_count(), 1);
+}
+
+TEST_F(UpdaterTest, PausedAndResumedAfterFailedPatchLoadForwardNothing) {
+  mock_->set_should_auto_update(true);
+  EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchFailure();
+  EXPECT_EQ(mock_->start_update_thread_count(), 0);
+
+  Updater::Instance().ReportLaunchPaused();
+  EXPECT_EQ(mock_->start_update_thread_count(), 1);
+  Updater::Instance().ReportLaunchResumed();
+  Updater::Instance().ReportLaunchSuccess();
+  EXPECT_EQ(mock_->launch_paused_count(), 0);
+  EXPECT_EQ(mock_->launch_resumed_count(), 0);
+  EXPECT_EQ(mock_->launch_success_count(), 0);
+}
+
 }  // namespace testing
 }  // namespace shorebird
 }  // namespace flutter

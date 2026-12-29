@@ -5113,9 +5113,8 @@ TEST_F(ShellTest, ShoulDiscardLayerTreeIfFrameIsSizedIncorrectly) {
   DestroyShell(std::move(shell), task_runners);
 }
 
-// Test the full boot flow: ReportLaunchStart is called from
-// ResolveIsolateData, then ReportLaunchSuccess from the Shell constructor.
-// Both are guarded to run at most once per process.
+// Test the full boot flow: ReportLaunchStart from ResolveIsolateData, then
+// ReportLaunchPaused from the Shell constructor.
 TEST_F(ShellTest, ShorebirdBootFlowCallsLaunchStartThenSuccess) {
   auto mock = std::make_unique<shorebird::MockUpdater>();
   auto* mock_ptr = mock.get();
@@ -5130,7 +5129,7 @@ TEST_F(ShellTest, ShorebirdBootFlowCallsLaunchStartThenSuccess) {
   const auto& log = mock_ptr->call_log();
   ASSERT_EQ(log.size(), 2u);
   EXPECT_EQ(log[0], "ReportLaunchStart");
-  EXPECT_EQ(log[1], "ReportLaunchSuccess");
+  EXPECT_EQ(log[1], "ReportLaunchPaused");
 
   DestroyShell(std::move(shell), task_runners);
   shorebird::Updater::ResetLaunchStateForTesting();
@@ -5138,10 +5137,7 @@ TEST_F(ShellTest, ShorebirdBootFlowCallsLaunchStartThenSuccess) {
 }
 
 // In add-to-app, multiple engines may be created within a single process.
-// Only the first engine should report launch start/success to the Rust
-// updater. This prevents the updater from promoting a newly-downloaded patch
-// to "current_boot" when subsequent engines are still running the original
-// snapshot that was selected at process init time.
+// Only the first engine should report launch start/paused to the Rust updater.
 TEST_F(ShellTest, ShorebirdUpdaterReportsOnlyOnceForMultipleShells) {
   auto mock = std::make_unique<shorebird::MockUpdater>();
   auto* mock_ptr = mock.get();
@@ -5150,25 +5146,25 @@ TEST_F(ShellTest, ShorebirdUpdaterReportsOnlyOnceForMultipleShells) {
 
   auto settings = CreateSettingsForFixture();
 
-  // Create first shell — gets Start + Success
+  // Create first shell — gets Start + Paused
   auto task_runners1 = GetTaskRunnersForFixture();
   auto shell1 = CreateShell(settings, task_runners1);
   ASSERT_TRUE(shell1);
   EXPECT_EQ(mock_ptr->launch_start_count(), 1);
-  EXPECT_EQ(mock_ptr->launch_success_count(), 1);
+  EXPECT_EQ(mock_ptr->launch_paused_count(), 1);
 
-  // Create second shell — guarded, no additional Start or Success calls.
+  // Create second shell — guarded, no additional Start or Paused calls.
   auto task_runners2 = GetTaskRunnersForFixture();
   auto shell2 = CreateShell(settings, task_runners2);
   ASSERT_TRUE(shell2);
   EXPECT_EQ(mock_ptr->launch_start_count(), 1);
-  EXPECT_EQ(mock_ptr->launch_success_count(), 1);
+  EXPECT_EQ(mock_ptr->launch_paused_count(), 1);
 
-  // Only one Start+Success pair in the call log.
+  // Only one Start+Paused pair in the call log.
   const auto& log = mock_ptr->call_log();
   ASSERT_EQ(log.size(), 2u);
   EXPECT_EQ(log[0], "ReportLaunchStart");
-  EXPECT_EQ(log[1], "ReportLaunchSuccess");
+  EXPECT_EQ(log[1], "ReportLaunchPaused");
 
   DestroyShell(std::move(shell1), task_runners1);
   DestroyShell(std::move(shell2), task_runners2);

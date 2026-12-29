@@ -15,6 +15,8 @@
 #include <string_view>
 #include <vector>
 
+#include "flutter/shell/common/shorebird/launch_state.h"
+
 namespace flutter {
 namespace shorebird {
 
@@ -89,6 +91,12 @@ struct AppConfig {
   std::string host_bundle_id;
 };
 
+/// The single patch (code and assets together) chosen for this process.
+struct BootPatch {
+  std::string code_path;
+  std::string assets_dir;
+};
+
 /// Abstract interface for the Shorebird updater.
 ///
 /// This abstraction allows for:
@@ -143,12 +151,26 @@ class Updater {
   /// or empty string if the next boot patch has no asset overlay.
   virtual std::string NextBootPatchAssetsDir() = 0;
 
-  // Boot lifecycle methods — guarded to run at most once per process.
-  // Callers may call these freely; subsequent calls after the first are
-  // silently ignored.
+  /// Chooses the patch (code and assets together) this process runs, once.
+  /// Subsequent engines in the same process receive the same choice so an
+  /// install or rollback in between cannot mix two patches.
+  BootPatch ChooseBootPatch();
+
+  /// Forgets the chosen patch when a launch/load failure deletes it.
+  static void ForgetBootPatch();
+
+  /// Returns the assets directory of the patch chosen by [ChooseBootPatch],
+  /// or empty when no patch (or no asset overlay) was chosen.
+  static std::string BootPatchAssetsDir();
+
+  // Boot lifecycle methods — driven by the per-process LaunchMachine.
+  // Callers may call these freely; redundant events are ignored.
   void ReportLaunchStart();
+  void ReportLaunchPaused();
+  void ReportLaunchResumed();
   void ReportLaunchSuccess();
   void ReportLaunchFailure();
+  void ReportRunFailure();
 
   // Update checking
   virtual bool ShouldAutoUpdate() = 0;
@@ -193,17 +215,22 @@ class Updater {
   // Subclass hooks — called by the public guarded methods above.
   virtual bool DoInit(const AppConfig& config) = 0;
   virtual void DoReportLaunchStart() = 0;
+  virtual void DoReportLaunchPaused() = 0;
+  virtual void DoReportLaunchResumed() = 0;
   virtual void DoReportLaunchSuccess() = 0;
   virtual void DoReportLaunchFailure() = 0;
 
  private:
+  void HandleLaunchEvent(LaunchEvent event);
+
   static std::unique_ptr<Updater> instance_;
   static std::mutex instance_mutex_;
 
-  // Once-per-process guards for launch lifecycle.
-  static std::atomic<bool> launch_started_;
-  static std::atomic<bool> launch_completed_;
-  static std::atomic<bool> initialized_;
+  // Per-process launch state machine (#417, #469) and chosen patch (#470).
+  static std::mutex launch_mutex_;
+  static std::atomic<LaunchMachine> launch_machine_;
+  static std::mutex boot_patch_mutex_;
+  static std::optional<BootPatch> boot_patch_;
 };
 
 /// No-op implementation for unsupported platforms.
@@ -218,6 +245,8 @@ class NoOpUpdater : public Updater {
   std::string NextBootPatchPath() override { return ""; }
   std::string NextBootPatchAssetsDir() override { return ""; }
   void DoReportLaunchStart() override {}
+  void DoReportLaunchPaused() override {}
+  void DoReportLaunchResumed() override {}
   void DoReportLaunchSuccess() override {}
   void DoReportLaunchFailure() override {}
   bool ShouldAutoUpdate() override { return false; }
@@ -237,6 +266,8 @@ class RealUpdater : public Updater {
   std::string NextBootPatchPath() override;
   std::string NextBootPatchAssetsDir() override;
   void DoReportLaunchStart() override;
+  void DoReportLaunchPaused() override;
+  void DoReportLaunchResumed() override;
   void DoReportLaunchSuccess() override;
   void DoReportLaunchFailure() override;
   bool ShouldAutoUpdate() override;
@@ -274,6 +305,8 @@ class MockUpdater : public Updater {
   std::string NextBootPatchPath() override;
   std::string NextBootPatchAssetsDir() override;
   void DoReportLaunchStart() override;
+  void DoReportLaunchPaused() override;
+  void DoReportLaunchResumed() override;
   void DoReportLaunchSuccess() override;
   void DoReportLaunchFailure() override;
   bool ShouldAutoUpdate() override;
@@ -292,6 +325,8 @@ class MockUpdater : public Updater {
   int init_count() const { return init_count_; }
   int validate_count() const { return validate_count_; }
   int launch_start_count() const { return launch_start_count_; }
+  int launch_paused_count() const { return launch_paused_count_; }
+  int launch_resumed_count() const { return launch_resumed_count_; }
   int launch_success_count() const { return launch_success_count_; }
   int launch_failure_count() const { return launch_failure_count_; }
   int start_update_thread_count() const { return start_update_thread_count_; }
@@ -332,6 +367,8 @@ class MockUpdater : public Updater {
   int init_count_ = 0;
   int validate_count_ = 0;
   int launch_start_count_ = 0;
+  int launch_paused_count_ = 0;
+  int launch_resumed_count_ = 0;
   int launch_success_count_ = 0;
   int launch_failure_count_ = 0;
   int start_update_thread_count_ = 0;

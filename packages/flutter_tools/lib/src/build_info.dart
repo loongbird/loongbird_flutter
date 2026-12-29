@@ -45,6 +45,7 @@ class BuildInfo {
     required this.treeShakeIcons,
     this.performanceMeasurementFile,
     this.shorebirdTraceFilePath,
+    this.nativeCache = false,
     required this.packageConfigPath,
     this.codeSizeDirectory,
     this.androidGradleDaemon = true,
@@ -90,6 +91,8 @@ class BuildInfo {
       dartDefines: dartDefines ?? this.dartDefines,
       dartExperiments: dartExperiments,
       performanceMeasurementFile: performanceMeasurementFile,
+      shorebirdTraceFilePath: shorebirdTraceFilePath,
+      nativeCache: nativeCache,
       packageConfigPath: packageConfigPath ?? this.packageConfigPath,
       codeSizeDirectory: codeSizeDirectory,
       androidGradleDaemon: androidGradleDaemon,
@@ -185,6 +188,11 @@ class BuildInfo {
   /// Format JSON file here. Named `shorebird` to keep the fork's
   /// surface area visibly distinct from upstream Flutter.
   final String? shorebirdTraceFilePath;
+
+  /// Whether to reuse cached native build shells locally when native inputs
+  /// are unchanged. Not forwarded into build system defines or Gradle/Xcode
+  /// configs so toggling it never invalidates upstream build directories.
+  final bool nativeCache;
 
   /// If provided, an output directory where one or more v8-style heap snapshots
   /// will be written for code size profiling.

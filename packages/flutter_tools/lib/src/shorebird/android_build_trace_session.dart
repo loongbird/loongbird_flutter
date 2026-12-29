@@ -10,6 +10,10 @@ import 'package:shorebird_build_trace/shorebird_build_trace.dart';
 import '../base/file_system.dart';
 import '../build_info.dart';
 import '../cache.dart';
+import 'native_build_cache.dart';
+import 'native_fingerprint.dart';
+import 'native_fingerprint_android.dart';
+import 'native_fingerprint_shell.dart';
 import 'network_trace_span.dart';
 
 /// Wraps the lifecycle of a Shorebird build trace across one
@@ -28,10 +32,12 @@ class AndroidBuildTraceSession {
     required FileSystem fileSystem,
     required String tracePath,
     required Directory buildDirectory,
+    NativeFingerprint? nativeFingerprint,
   }) : _tracer = tracer,
        _fs = fileSystem,
        _tracePath = tracePath,
        _buildDirectory = buildDirectory,
+       _nativeFingerprint = nativeFingerprint,
        _flutterPid = currentProcessId(),
        _buildStart = DateTime.now() {
     BuildTracer.start(_tracer);
@@ -47,24 +53,59 @@ class AndroidBuildTraceSession {
   static AndroidBuildTraceSession? maybeStart(
     AndroidBuildInfo androidBuildInfo,
     FileSystem fileSystem,
-    Directory buildDirectory,
-  ) {
+    Directory buildDirectory, {
+    Directory? projectDirectory,
+    String? engineRevision,
+  }) {
     final String? path = androidBuildInfo.buildInfo.shorebirdTraceFilePath;
     if (path == null) {
       return null;
+    }
+    NativeFingerprint? fingerprint;
+    if (projectDirectory != null) {
+      try {
+        fingerprint = computeAndroidNativeFingerprint(
+          projectDirectory: projectDirectory,
+          engineRevision: engineRevision ?? _readEngineRevision(fileSystem),
+          buildMode: androidBuildInfo.buildInfo.mode,
+          flavor: androidBuildInfo.buildInfo.flavor,
+          buildName: androidBuildInfo.buildInfo.buildName,
+          buildNumber: androidBuildInfo.buildInfo.buildNumber,
+          targetAbis: <String>[
+            for (final AndroidArch arch in androidBuildInfo.targetArchs) arch.name,
+          ],
+          dartDefines: androidBuildInfo.buildInfo.dartDefines,
+        );
+      } on Object {
+        // Telemetry must never fail a build.
+      }
     }
     return AndroidBuildTraceSession._(
       tracer: BuildTracer(),
       fileSystem: fileSystem,
       tracePath: path,
       buildDirectory: buildDirectory,
+      nativeFingerprint: fingerprint,
     );
+  }
+
+  static String _readEngineRevision(FileSystem fs) {
+    final String? root = Cache.flutterRoot;
+    if (root == null) {
+      return 'unknown';
+    }
+    final File versionFile = fs.file(fs.path.join(root, 'bin', 'internal', 'engine.version'));
+    if (!versionFile.existsSync()) {
+      return 'unknown';
+    }
+    return versionFile.readAsStringSync().trim();
   }
 
   final BuildTracer _tracer;
   final FileSystem _fs;
   final String _tracePath;
   final Directory _buildDirectory;
+  final NativeFingerprint? _nativeFingerprint;
   final int _flutterPid;
   final DateTime _buildStart;
 
@@ -181,8 +222,22 @@ class AndroidBuildTraceSession {
   /// `TraceNames.flutterBuildSpanPrefix + buildTarget`.
   /// [printStatus] is called once with a user-facing "trace written"
   /// message so callers don't have to wire the logger through.
-  void finish({required String buildTarget, required void Function(String) printStatus}) {
+  void finish({
+    required String buildTarget,
+    required void Function(String) printStatus,
+    FileSystemEntity? outputArtifact,
+    Map<String, Object?>? nativeCacheArgs,
+  }) {
     final postGradleEnd = DateTime.now();
+    String? shellHash;
+    if (outputArtifact != null) {
+      try {
+        shellHash = computeArtifactShellHash(outputArtifact);
+      } on Object {
+        // Telemetry must never fail a build.
+      }
+    }
+    final Map<String, Object?>? buildArgs = _buildTraceArgs(shellHash, nativeCacheArgs);
     _tracer
       ..addCompleteEvent(
         name: 'post-gradle processing',
@@ -199,6 +254,7 @@ class AndroidBuildTraceSession {
         tid: _flutterToolTid,
         start: _buildStart,
         end: postGradleEnd,
+        args: buildArgs,
       )
       ..writeToFile(_fs.file(_tracePath));
     printStatus(
@@ -206,5 +262,23 @@ class AndroidBuildTraceSession {
       'View at https://ui.perfetto.dev',
     );
     BuildTracer.stop();
+  }
+
+  Map<String, Object?>? _buildTraceArgs(
+    String? shellHash,
+    Map<String, Object?>? nativeCacheArgs,
+  ) {
+    final NativeFingerprint? fp = _nativeFingerprint;
+    if (fp == null && shellHash == null && nativeCacheArgs == null) {
+      return null;
+    }
+    return <String, Object?>{
+      if (fp != null) 'native_fingerprint': fp.hash,
+      if (fp != null) 'native_fingerprint_version': fp.version,
+      if (fp != null) 'native_sources': fp.sourceHashes,
+      if (fp != null && !fp.signals.isEmpty) 'native_build_signals': fp.signals.toJson(),
+      'native_shell_hash': ?shellHash,
+      ShorebirdNativeBuildCache.traceArgKey: ?nativeCacheArgs,
+    };
   }
 }

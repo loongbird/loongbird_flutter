@@ -300,6 +300,36 @@ Error launching application on iPhone.''',
       expect(logger.errorText, contains(noProvisioningProfileInstruction));
     });
 
+    testWithoutContext(
+      'shows Xcode output instead of no development team message when code signing is disabled',
+      () async {
+        final buildResult = XcodeBuildResult(
+          success: false,
+          stdout: 'error: Unable to find a destination',
+          xcodeBuildExecution: XcodeBuildExecution(
+            buildCommands: <String>['xcrun', 'xcodebuild', 'CODE_SIGNING_ALLOWED=NO'],
+            appDirectory: '/blah/blah',
+            environmentType: EnvironmentType.physical,
+            buildSettings: buildSettings,
+          ),
+        );
+        final fs = MemoryFileSystem.test();
+        await diagnoseXcodeBuildFailure(
+          buildResult,
+          logger: logger,
+          analytics: fakeAnalytics,
+          fileSystem: fs,
+          platform: FlutterDarwinPlatform.ios,
+          project: FakeFlutterProject(fileSystem: fs),
+        );
+        expect(
+          logger.errorText,
+          isNot(contains('Building a deployable iOS app requires a selected Development Team')),
+        );
+        expect(logger.statusText, contains('error: Unable to find a destination'));
+      },
+    );
+
     testWithoutContext('fallback to stdout: Ineligible destinations', () async {
       final buildSettingsWithDevTeam = <String, String>{
         'PRODUCT_BUNDLE_IDENTIFIER': 'test.app',

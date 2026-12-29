@@ -25,6 +25,11 @@ import '../migrations/xcode_project_object_version_migration.dart';
 import '../migrations/xcode_script_build_phase_migration.dart';
 import '../migrations/xcode_thin_binary_build_phase_input_paths_migration.dart';
 import '../project.dart';
+import '../shorebird/apple_native_build_cache_hook.dart';
+import '../shorebird/apple_native_shell_swapper.dart';
+import '../shorebird/ios_build_trace_session.dart';
+import '../shorebird/native_build_cache_session.dart';
+import '../shorebird/native_fingerprint.dart';
 import 'application_package.dart';
 import 'cocoapod_utils.dart';
 import 'darwin_dependency_management.dart';
@@ -187,10 +192,22 @@ Future<void> buildMacOS({
     return;
   }
 
+  final IosBuildTraceSession? traceSession = IosBuildTraceSession.maybeStart(
+    shorebirdTraceFilePath: buildInfo.shorebirdTraceFilePath,
+    fileSystem: globals.fs,
+    buildDirectoryPath: buildDirectoryPath,
+    projectDirectory: flutterProject.directory,
+    buildInfo: buildInfo,
+    platform: NativeFingerprintPlatform.macos,
+  );
+
   // Run the Xcode build.
   final sw = Stopwatch()..start();
   final Status status = globals.logger.startProgress('Building macOS application...');
   int result;
+  Map<String, Object?>? nativeCacheArgs;
+  NativeBuildCacheSession<Directory>? nativeCacheSession;
+  var statusCancelled = false;
 
   File? disabledSandboxEntitlementFile;
   if (usingCISystem) {
@@ -225,6 +242,75 @@ Future<void> buildMacOS({
   final String? excludedArches = buildSettings['EXCLUDED_ARCHS'];
 
   try {
+    if (buildInfo.nativeCache) {
+      final String? wrapperName = _resolveMacOSWrapperName(
+        macosProject: flutterProject.macos,
+        buildSettings: buildSettings,
+      );
+      final List<String> cacheArchs = _resolveMacOSNativeCacheArchs(
+        archsOverride: buildInfo.isDebug ? arch : null,
+        buildSettings: buildSettings,
+        excludedArchs: excludedArches,
+      );
+      nativeCacheSession = startAppleNativeBuildCache(
+        target: AppleNativeShellTarget.macos,
+        projectDirectory: flutterProject.directory,
+        buildInfo: buildInfo,
+        targetFile: targetOverride ?? globals.fs.path.join('lib', 'main.dart'),
+        outputDir: _resolveMacOSNativeCacheOutputDir(
+          flutterBuildDir: flutterBuildDir,
+          configuration: configuration,
+          wrapperName: wrapperName,
+          fileSystem: globals.fs,
+        ),
+        fileSystem: globals.fs,
+        platform: globals.platform,
+        processManager: globals.processManager,
+        logger: globals.logger,
+        codesign: buildSettings['CODE_SIGNING_ALLOWED']?.trim().toUpperCase() != 'NO',
+        codesignIdentity: resolveAppleCodesignIdentity(<String?>[
+          buildSettings['EXPANDED_CODE_SIGN_IDENTITY'],
+          buildSettings['CODE_SIGN_IDENTITY'],
+        ]),
+        sdkRoot: buildSettings['SDKROOT'],
+        configuration: configuration,
+        archs: cacheArchs,
+        appBundleName: wrapperName,
+        fallbackReason: usingCISystem
+            ? 'ci_system'
+            : cacheArchs.isEmpty
+            ? 'no_valid_target_arch'
+            : null,
+        onTraceArgs: (Map<String, Object?> args) => nativeCacheArgs = args,
+      );
+      final Directory? restoredFromCache = await nativeCacheSession?.tryRestore();
+      if (restoredFromCache != null) {
+        if (wrapperName != null) {
+          final File nameFile = flutterProject.macos.nameFile;
+          if (!nameFile.existsSync() || nameFile.readAsStringSync().trim() != wrapperName) {
+            nameFile
+              ..createSync(recursive: true)
+              ..writeAsStringSync('$wrapperName\n');
+          }
+        }
+        statusCancelled = true;
+        status.cancel();
+        final int? directorySize = globals.os.getDirectorySize(restoredFromCache);
+        final appSize = directorySize == null ? '' : ' (${getSizeAsPlatformMB(directorySize)})';
+        globals.printStatus(
+          '${globals.terminal.successMark} '
+          'Built ${globals.fs.path.relative(restoredFromCache.path)}$appSize',
+          color: TerminalColor.green,
+        );
+        traceSession?.finish(
+          buildTarget: 'macos',
+          printStatus: globals.printStatus,
+          outputArtifact: restoredFromCache,
+          nativeCacheArgs: nativeCacheArgs,
+        );
+        return;
+      }
+    }
     final List<String> xcodebuildCommandArgs = await globals.xcode!
         .fetchDependenciesAndGenerateXcodebuildArgs(
           flutterProject.macos,
@@ -264,10 +350,17 @@ Future<void> buildMacOS({
           : (String line) => _filteredOutput.hasMatch(line) ? line : null,
     );
   } finally {
-    status.cancel();
+    if (!statusCancelled) {
+      status.cancel();
+    }
   }
 
   if (result != 0) {
+    traceSession?.finish(
+      buildTarget: 'macos',
+      printStatus: globals.printStatus,
+      nativeCacheArgs: nativeCacheArgs,
+    );
     throwToolExit('Build process failed');
   }
   final String? applicationBundle = MacOSApp.fromMacOSProject(
@@ -287,6 +380,15 @@ Future<void> buildMacOS({
     );
   }
   await _writeCodeSizeAnalysis(buildInfo, sizeAnalyzer);
+  nativeCacheSession?.populate(
+    applicationBundle == null ? null : globals.fs.directory(applicationBundle),
+  );
+  traceSession?.finish(
+    buildTarget: 'macos',
+    printStatus: globals.printStatus,
+    outputArtifact: applicationBundle == null ? null : globals.fs.directory(applicationBundle),
+    nativeCacheArgs: nativeCacheArgs,
+  );
   final Duration elapsedDuration = sw.elapsed;
   globals.analytics.send(
     Event.timing(
@@ -407,4 +509,57 @@ File? _createDisabledSandboxEntitlementFile(MacOSProject macos, String configura
     ),
   );
   return disabledSandboxEntitlementFile;
+}
+
+String? _resolveMacOSWrapperName({
+  required MacOSProject macosProject,
+  required Map<String, String> buildSettings,
+}) {
+  final String? fromSettings = buildSettings['WRAPPER_NAME']?.trim();
+  if (fromSettings != null && fromSettings.isNotEmpty) {
+    return fromSettings;
+  }
+  final File nameFile = macosProject.nameFile;
+  if (nameFile.existsSync()) {
+    final String fromFile = nameFile.readAsStringSync().trim();
+    if (fromFile.isNotEmpty) {
+      return fromFile;
+    }
+  }
+  return null;
+}
+
+Directory? _resolveMacOSNativeCacheOutputDir({
+  required Directory flutterBuildDir,
+  required String configuration,
+  required String? wrapperName,
+  required FileSystem fileSystem,
+}) {
+  if (wrapperName == null ||
+      wrapperName.isEmpty ||
+      fileSystem.path.basename(wrapperName) != wrapperName ||
+      wrapperName == '.' ||
+      wrapperName == '..') {
+    return null;
+  }
+  return flutterBuildDir.absolute
+      .childDirectory('Build')
+      .childDirectory('Products')
+      .childDirectory(configuration)
+      .childDirectory(wrapperName);
+}
+
+List<String> _resolveMacOSNativeCacheArchs({
+  required String? archsOverride,
+  required Map<String, String> buildSettings,
+  required String? excludedArchs,
+}) {
+  final String? rawArchs = archsOverride ?? buildSettings['ARCHS']?.trim();
+  final List<String> candidates = (rawArchs == null || rawArchs.isEmpty)
+      ? const <String>['arm64', 'x86_64']
+      : rawArchs.split(RegExp(r'\s+')).where((String a) => a.isNotEmpty).toList();
+  final Set<String> excluded = excludedArchs == null
+      ? const <String>{}
+      : excludedArchs.split(RegExp(r'\s+')).where((String a) => a.isNotEmpty).toSet();
+  return candidates.where((String a) => !excluded.contains(a)).toSet().toList()..sort();
 }

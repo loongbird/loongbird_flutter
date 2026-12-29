@@ -164,7 +164,7 @@ std::optional<ReleaseVersion> ParseVersionJson(const std::string& json) {
 // TODO(eseidel): Consolidate this with the other ConfigureShorebird() API.
 bool ConfigureShorebird(const ShorebirdConfigArgs& args,
                         std::string& patch_path) {
-  patch_path = args.release_app_library_path;
+  patch_path.clear();
   auto shorebird_updater_dir_name = "shorebird_updater";
 
   // Parse app id from shorebird.yaml
@@ -233,6 +233,25 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
   }
 
   return true;
+}
+
+bool LoadPatchOrBase(const std::string& patch_path,
+                     const std::string& base_path,
+                     const std::function<bool(const std::string&)>& load) {
+  if (patch_path.empty()) {
+    return load(base_path);
+  }
+  if (load(patch_path)) {
+    return true;
+  }
+  FML_LOG(ERROR) << "Shorebird updater: failed to load patch " << patch_path
+                 << ", falling back to release code.";
+  // Mark the patch bad before booting the release code, so a subsequent
+  // Shell's start report is a no-op and its success report does not record
+  // the base-code boot as the patch's.
+  shorebird::Updater::Instance().ReportLaunchStart();
+  shorebird::Updater::Instance().ReportLaunchFailure();
+  return load(base_path);
 }
 
 /// Older api used by iOS and Android, directly manipulates Settings.

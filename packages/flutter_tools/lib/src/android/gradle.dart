@@ -30,6 +30,9 @@ import '../flutter_manifest.dart';
 import '../globals.dart' as globals;
 import '../project.dart';
 import '../shorebird/android_build_trace_session.dart';
+import '../shorebird/android_native_build_cache_hook.dart';
+import '../shorebird/android_native_shell_swapper.dart';
+import '../shorebird/native_build_cache_session.dart';
 import 'android_builder.dart';
 import 'android_studio.dart';
 import 'gradle_errors.dart';
@@ -168,6 +171,8 @@ class AndroidGradleBuilder implements AndroidBuilder {
     required AndroidStudio? androidStudio,
   }) : _java = java,
        _logger = logger,
+       _platform = platform,
+       _processManager = processManager,
        _fileSystem = fileSystem,
        _artifacts = artifacts,
        _analytics = analytics,
@@ -178,6 +183,8 @@ class AndroidGradleBuilder implements AndroidBuilder {
 
   final Java? _java;
   final Logger _logger;
+  final Platform _platform;
+  final ProcessManager _processManager;
   final ProcessUtils _processUtils;
   final FileSystem _fileSystem;
   final Artifacts _artifacts;
@@ -449,6 +456,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
     bool deferredComponentsEnabled = false,
     int retry = 0,
     @visibleForTesting int? maxRetries,
+    @visibleForTesting AndroidNativeShellSwapper? nativeCacheSwapper,
   }) async {
     if (!project.android.isSupportedVersion) {
       _exitWithUnsupportedProjectMessage(_logger.terminal, _analytics);
@@ -489,9 +497,49 @@ class AndroidGradleBuilder implements AndroidBuilder {
       androidBuildInfo,
       _fileSystem,
       project.android.buildDirectory,
+      projectDirectory: project.directory,
     );
 
     final BuildInfo buildInfo = androidBuildInfo.buildInfo;
+    Map<String, Object?>? nativeCacheArgs;
+    final NativeBuildCacheSession<File>? cacheSession = startAndroidNativeBuildCache(
+      project: project,
+      androidBuildInfo: androidBuildInfo,
+      target: target,
+      isBuildingBundle: isBuildingBundle,
+      outputDirectory: isBuildingBundle ? getBundleDirectory(project) : getApkDirectory(project),
+      fileSystem: _fileSystem,
+      platform: _platform,
+      processManager: _processManager,
+      logger: _logger,
+      androidSdk: globals.androidSdk,
+      java: _java,
+      isLocalEngine: _artifacts.localEngineInfo != null,
+      onTraceArgs: (Map<String, Object?> args) => nativeCacheArgs = args,
+      // ignore: invalid_use_of_visible_for_testing_member
+      swapper: nativeCacheSwapper,
+    );
+    final File? cachedArtifact = await cacheSession?.tryRestore();
+    if (cachedArtifact != null) {
+      if (!isBuildingBundle) {
+        cachedArtifact.parent
+            .childFile('${cachedArtifact.basename}.sha1')
+            .writeAsStringSync(_calculateSha(cachedArtifact));
+      }
+      traceSession?.finish(
+        buildTarget: isBuildingBundle ? 'appbundle' : 'apk',
+        printStatus: _logger.printStatus,
+        outputArtifact: cachedArtifact,
+        nativeCacheArgs: nativeCacheArgs,
+      );
+      final appSize = ' (${getSizeAsPlatformMB(cachedArtifact.lengthSync())})';
+      _logger.printStatus(
+        '${_logger.terminal.successMark} '
+        'Built ${_fileSystem.path.relative(cachedArtifact.path)}$appSize',
+        color: TerminalColor.green,
+      );
+      return;
+    }
     final String assembleTask = isBuildingBundle
         ? getBundleTaskFor(buildInfo)
         : getAssembleTaskFor(buildInfo);
@@ -612,13 +660,14 @@ class AndroidGradleBuilder implements AndroidBuilder {
       );
     }
 
-    traceSession?.finish(
-      buildTarget: isBuildingBundle ? 'appbundle' : 'apk',
-      printStatus: _logger.printStatus,
-    );
-
     if (isBuildingBundle) {
       final File bundleFile = findBundleFile(project, buildInfo, _logger, _analytics);
+      traceSession?.finish(
+        buildTarget: 'appbundle',
+        printStatus: _logger.printStatus,
+        outputArtifact: bundleFile,
+        nativeCacheArgs: nativeCacheArgs,
+      );
 
       if ((buildInfo.mode == BuildMode.release) &&
           !(await _isAabStrippedOfDebugSymbols(
@@ -628,6 +677,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
           ))) {
         throwToolExit(failedToStripDebugSymbolsErrorMessage);
       }
+      cacheSession?.populate(bundleFile);
 
       final appSize = (buildInfo.mode == BuildMode.debug)
           ? '' // Don't display the size when building a debug variant.
@@ -651,6 +701,8 @@ class AndroidGradleBuilder implements AndroidBuilder {
     final Directory apkDirectory = getApkDirectory(project);
 
     // Generate sha1 for every generated APKs.
+    File? singleApk;
+    var apkCount = 0;
     for (final File apkFile in apkFilesPaths.map(apkDirectory.childFile)) {
       if (!apkFile.existsSync()) {
         _exitWithExpectedFileNotFound(
@@ -678,7 +730,18 @@ class AndroidGradleBuilder implements AndroidBuilder {
       if (buildInfo.codeSizeDirectory != null) {
         await _performCodeSizeAnalysis('apk', apkFile, androidBuildInfo);
       }
+      singleApk = apkFile;
+      apkCount++;
     }
+    if (apkCount == 1) {
+      cacheSession?.populate(singleApk);
+    }
+    traceSession?.finish(
+      buildTarget: 'apk',
+      printStatus: _logger.printStatus,
+      outputArtifact: apkCount == 1 ? singleApk : null,
+      nativeCacheArgs: nativeCacheArgs,
+    );
   }
 
   // Checks whether AGP has successfully stripped debug symbols from native libraries

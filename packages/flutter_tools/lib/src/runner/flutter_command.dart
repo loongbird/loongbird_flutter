@@ -135,6 +135,7 @@ abstract final class FlutterOptions {
   // generated env vars / Gradle properties don't squat on identifiers
   // upstream Flutter might want later.
   static const kShorebirdTrace = 'shorebird-trace';
+  static const kShorebirdNativeCache = 'shorebird-native-cache';
   static const kDeviceUser = 'device-user';
   static const kDeviceTimeout = 'device-timeout';
   static const kDeviceConnection = 'device-connection';
@@ -1079,6 +1080,17 @@ abstract class FlutterCommand extends Command<void> {
       hide: hide,
       valueHelp: 'path/to/shorebird-trace.json',
     );
+    usesShorebirdNativeCacheOption(hide: hide);
+  }
+
+  void usesShorebirdNativeCacheOption({bool hide = false}) {
+    argParser.addFlag(
+      FlutterOptions.kShorebirdNativeCache,
+      help:
+          'Loongbird-specific: reuse cached native build shells when native '
+          'inputs are unchanged. Automatically disabled in CI environments.',
+      hide: hide,
+    );
   }
 
   void addAndroidSpecificBuildOptions({bool hide = false}) {
@@ -1487,6 +1499,9 @@ abstract class FlutterCommand extends Command<void> {
         argParser.options.containsKey(FlutterOptions.kShorebirdTrace)
         ? stringArg(FlutterOptions.kShorebirdTrace)
         : null;
+    final bool nativeCache =
+        argParser.options.containsKey(FlutterOptions.kShorebirdNativeCache) &&
+        boolArg(FlutterOptions.kShorebirdNativeCache);
 
     final Map<String, Object?> defineConfigJsonMap = extractDartDefineConfigJsonMap();
     final List<String> dartDefines = extractDartDefines(defineConfigJsonMap: defineConfigJsonMap);
@@ -1540,6 +1555,7 @@ abstract class FlutterCommand extends Command<void> {
       dartExperiments: experiments,
       performanceMeasurementFile: performanceMeasurementFile,
       shorebirdTraceFilePath: shorebirdTraceFilePath,
+      nativeCache: nativeCache,
       packageConfigPath: packagesPath ?? packageConfigFile.path,
       codeSizeDirectory: codeSizeDirectory,
       androidGradleDaemon: androidGradleDaemon,

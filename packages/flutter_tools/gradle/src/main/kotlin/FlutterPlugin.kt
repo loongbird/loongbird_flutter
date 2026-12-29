@@ -647,6 +647,14 @@ class FlutterPlugin : Plugin<Project> {
                 project.findProperty("performance-measurement-file")?.toString()
             val shorebirdTraceFileValue: String? =
                 project.findProperty("shorebird-trace-file")?.toString()
+            val shorebirdPublicKeyValue: String? =
+                project.findProperty("shorebird-public-key")?.toString()
+            val shorebirdDdMaxBytesValue: String? =
+                project.findProperty("shorebird-dd-max-bytes")?.toString()
+            val shorebirdReleaseVersionValue: String? =
+                project.findProperty("shorebird-release-version")?.toString()
+            val shorebirdAppIdValue: String? =
+                project.findProperty("shorebird-app-id")?.toString()
             val codeSizeDirectoryValue: String? =
                 project.findProperty("code-size-directory")?.toString()
             val deferredComponentsValue: Boolean =
@@ -738,6 +746,10 @@ class FlutterPlugin : Plugin<Project> {
                     dartDefines = dartDefinesValue
                     performanceMeasurementFile = performanceMeasurementFileValue
                     shorebirdTraceFile = shorebirdTraceFileValue
+                    shorebirdPublicKey = shorebirdPublicKeyValue
+                    shorebirdDdMaxBytes = shorebirdDdMaxBytesValue
+                    shorebirdReleaseVersion = shorebirdReleaseVersionValue
+                    shorebirdAppId = shorebirdAppIdValue
                     codeSizeDirectory = codeSizeDirectoryValue
                     deferredComponents = deferredComponentsValue
                     validateDeferredComponents = validateDeferredComponentsValue

@@ -21,6 +21,10 @@ Future<void> main(List<String> arguments) async {
   final String flutterTarget =
       Platform.environment['FLUTTER_TARGET'] ?? pathJoin(<String>['lib', 'main.dart']);
   final String? codeSizeDirectory = Platform.environment['CODE_SIZE_DIRECTORY'];
+  final String? shorebirdPublicKey = Platform.environment['SHOREBIRD_ENCODED_PUBLIC_KEY'];
+  final String? shorebirdDdMaxBytes = Platform.environment['SHOREBIRD_BUILD_DD_MAX_BYTES'];
+  final String? shorebirdReleaseVersion = Platform.environment['SHOREBIRD_RELEASE_VERSION'];
+  final String? shorebirdAppId = Platform.environment['SHOREBIRD_APP_ID'];
   final String? localEngine = Platform.environment['LOCAL_ENGINE'];
   final String? localEngineHost = Platform.environment['LOCAL_ENGINE_HOST'];
   final String? projectDirectory = Platform.environment['PROJECT_DIR'];
@@ -99,6 +103,14 @@ or
     if (extraGenSnapshotOptions != null) '--ExtraGenSnapshotOptions=$extraGenSnapshotOptions',
     if (frontendServerStarterPath != null) '-dFrontendServerStarterPath=$frontendServerStarterPath',
     if (extraFrontEndOptions != null) '--ExtraFrontEndOptions=$extraFrontEndOptions',
+    if (shorebirdPublicKey != null && shorebirdPublicKey.isNotEmpty)
+      '-dShorebirdPublicKey=$shorebirdPublicKey',
+    if (shorebirdDdMaxBytes != null && shorebirdDdMaxBytes.isNotEmpty)
+      '-dShorebirdDdMaxBytes=$shorebirdDdMaxBytes',
+    if (shorebirdReleaseVersion != null && shorebirdReleaseVersion.isNotEmpty)
+      '-dShorebirdReleaseVersion=$shorebirdReleaseVersion',
+    if (shorebirdAppId != null && shorebirdAppId.isNotEmpty)
+      '-dShorebirdAppId=$shorebirdAppId',
     target,
   ]);
   assembleProcess.stdout

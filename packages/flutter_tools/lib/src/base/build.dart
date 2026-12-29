@@ -234,6 +234,12 @@ class AOTSnapshotter {
         platform == TargetPlatform.ios || platform == TargetPlatform.darwin;
     _logger.printTrace('targetingApplePlatform = $targetingApplePlatform');
 
+    final bool targetingAndroidPlatform =
+        platform == TargetPlatform.android_arm ||
+        platform == TargetPlatform.android_arm64 ||
+        platform == TargetPlatform.android_x64;
+    _logger.printTrace('targetingAndroidPlatform = $targetingAndroidPlatform');
+
     final bool extractAppleDebugSymbols =
         buildMode == BuildMode.profile || buildMode == BuildMode.release;
     _logger.printTrace('extractAppleDebugSymbols = $extractAppleDebugSymbols');
@@ -268,6 +274,9 @@ class AOTSnapshotter {
       if (stripAfterBuild) {
         _logger.printTrace('Will strip AOT snapshot manually after build and dSYM generation.');
       }
+    } else if (targetingAndroidPlatform) {
+      stripAfterBuild = false;
+      // When building for Android, we let AGP handle stripping of debug symbols.
     } else {
       stripAfterBuild = false;
       if (shouldStrip) {

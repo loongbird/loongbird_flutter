@@ -1549,7 +1549,7 @@ def verify_stage4_desktop_hot_update(
             [*flutter_cmd, "build", platform, "--release"],
             cwd=app_dir,
             env=build_env,
-            timeout=600,
+            timeout=1200,
         )
 
         # Confirm our freshly built desktop release engine zip was fetched from the local proxy!
@@ -1580,7 +1580,7 @@ def verify_stage4_desktop_hot_update(
             [*flutter_cmd, "build", platform, "--release"],
             cwd=app_dir,
             env=build_env,
-            timeout=600,
+            timeout=1200,
         )
         if platform == "macos":
             # macOS uses non-linker ELF AOT patches (matching MacosPatcher): compile

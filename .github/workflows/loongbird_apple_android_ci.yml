@@ -325,19 +325,6 @@ jobs:
           cp engine/src/out/host_release/universal/gen_snapshot_x64 staged_merge/gen_snapshot_x64
           chmod +x staged_merge/gen_snapshot_x64
 
-      - name: Run 4-stage macOS x64 pure-engine 5-run RSA-2048 strict hot-update verification
-        if: ${{ inputs.run_verify }}
-        run: |
-          if [ "$(uname -m)" = "arm64" ] && ! /usr/bin/pgrep -q oahd; then
-            softwareupdate --install-rosetta --agree-to-license || true
-          fi
-          python3 shorebird/ci/loongbird/verify_engine.py \
-            --platform macos \
-            --arch x64 \
-            --artifacts-dir staged_verify \
-            --flutter-root "$PWD" \
-            --engine-rev "$ENGINE_REV"
-
       - name: Upload GitHub Actions artifacts (release)
         uses: actions/upload-artifact@v4
         with:
@@ -351,6 +338,19 @@ jobs:
           name: loongbird-macos-x64-merge-${{ env.ENGINE_REV }}
           path: staged_merge
           retention-days: 14
+
+      - name: Run 4-stage macOS x64 pure-engine 5-run RSA-2048 strict hot-update verification
+        if: ${{ inputs.run_verify }}
+        run: |
+          if [ "$(uname -m)" = "arm64" ] && ! /usr/bin/pgrep -q oahd; then
+            softwareupdate --install-rosetta --agree-to-license || true
+          fi
+          python3 shorebird/ci/loongbird/verify_engine.py \
+            --platform macos \
+            --arch x64 \
+            --artifacts-dir staged_verify \
+            --flutter-root "$PWD" \
+            --engine-rev "$ENGINE_REV"
 
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}

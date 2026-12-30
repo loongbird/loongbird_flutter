@@ -20,7 +20,7 @@ import urllib.request
 from pathlib import Path
 
 
-def merge_manifest(target_path: Path, snippet_path: Path) -> dict:
+def merge_manifest(target_path: Path, snippet_path: Path, allow_shrink: bool = False) -> dict:
   snippet = json.loads(snippet_path.read_text(encoding='utf-8'))
   if target_path.is_file():
     existing = json.loads(target_path.read_text(encoding='utf-8'))
@@ -30,8 +30,16 @@ def merge_manifest(target_path: Path, snippet_path: Path) -> dict:
   engines = existing.setdefault('engines', {})
   for rev, spec in snippet.get('engines', {}).items():
     prev = engines.get(rev, {}) if isinstance(engines.get(rev), dict) else {}
+    prev_artifacts = set(prev.get('artifacts', [])) if isinstance(prev.get('artifacts'), list) else set()
+    new_artifacts = set(spec.get('artifacts', []))
+    if prev_artifacts and not allow_shrink and not prev_artifacts.issubset(new_artifacts):
+      dropped = sorted(prev_artifacts - new_artifacts)
+      raise RuntimeError(
+          f'Refusing to shrink engine {rev} artifacts list (would drop {len(dropped)} item(s): '
+          f'{dropped[:5]}{"..." if len(dropped) > 5 else ""}); pass --allow-shrink to override.'
+      )
     merged_spec = dict(spec)
-    merged_spec['artifacts'] = sorted(set(spec.get('artifacts', [])))
+    merged_spec['artifacts'] = sorted(new_artifacts)
     combined_flutter_revs = sorted(
         {
             r.strip()
@@ -70,7 +78,11 @@ def _head_check(url: str, timeout: int = 30) -> tuple[bool, int, int, str]:
     with urllib.request.urlopen(req, timeout=timeout) as resp:
       status = resp.status
       cl = int(resp.headers.get('Content-Length') or 0)
-      return (200 <= status < 400), status, cl, ''
+      if not (200 <= status < 300):
+        return False, status, cl, f'unexpected HTTP status {status}'
+      if cl <= 0:
+        return False, status, cl, 'empty response body (Content-Length <= 0)'
+      return True, status, cl, ''
   except urllib.error.HTTPError as e:
     return False, e.code, 0, str(e)
   except Exception as e:  # noqa: BLE001
@@ -138,6 +150,8 @@ def main() -> int:
   p_merge = sub.add_parser('merge', help='Merge snippet into target engine_artifacts.json')
   p_merge.add_argument('--target', type=Path, required=True)
   p_merge.add_argument('--snippet', type=Path, required=True)
+  p_merge.add_argument('--allow-shrink', action='store_true',
+                       help='Allow removing previously registered artifacts for the same engine revision')
 
   p_verify = sub.add_parser('verify', help='Verify all snippet artifacts via GitHub Release & proxy')
   p_verify.add_argument('--snippet', type=Path, required=True)
@@ -147,7 +161,7 @@ def main() -> int:
 
   args = parser.parse_args()
   if args.cmd == 'merge':
-    merged = merge_manifest(args.target, args.snippet)
+    merged = merge_manifest(args.target, args.snippet, allow_shrink=args.allow_shrink)
     print(f'[merge] Updated {args.target} ({len(merged["engines"])} engine rev(s) total)', flush=True)
     return 0
   if args.cmd == 'verify':

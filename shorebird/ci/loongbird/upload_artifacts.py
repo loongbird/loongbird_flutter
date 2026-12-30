@@ -488,6 +488,7 @@ def upload_staged_dir_to_github_release(
     upstream_engine_rev: str = '',
     manifest_snippet_out: Path | None = None,
     flutter_revisions: list[str] | None = None,
+    skip_metadata_refresh: bool = False,
 ) -> int:
   files = sorted(p for p in stage_dir.rglob('*') if p.is_file())
   if not files:
@@ -532,13 +533,14 @@ def upload_staged_dir_to_github_release(
         return 1
 
   print(f'[gh-release] Uploaded {len(files)} asset(s) to {repo}@{tag}', flush=True)
-  refresh_github_release_metadata(
-      repo,
-      tag,
-      engine_rev,
-      upstream_engine_rev=upstream_engine_rev,
-      asset_count=len(files),
-  )
+  if not skip_metadata_refresh:
+    refresh_github_release_metadata(
+        repo,
+        tag,
+        engine_rev,
+        upstream_engine_rev=upstream_engine_rev,
+        asset_count=len(files),
+    )
   if manifest_snippet_out is not None:
     snippet = build_engine_manifest_snippet(
         stage_dir,
@@ -579,10 +581,14 @@ def main() -> int:
                       help='Upstream Flutter engine revision recorded in Release notes for gateway 302 fallback')
   parser.add_argument('--write-manifest-snippet', type=Path, default=None,
                       help='Optional path to write a loongbird/bin/internal/engine_artifacts.json snippet')
+  parser.add_argument('--flutter-revision', action='append', default=[],
+                      help='Flutter commit SHA(s) recorded under flutter_revisions in manifest snippet (defaults to GITHUB_SHA)')
+  parser.add_argument('--skip-metadata-refresh', action='store_true',
+                      help='Do not overwrite GitHub Release title/notes with this shard\'s partial asset count')
   parser.add_argument('--check-exists', action='append', default=[],
                       help='Exit 0 if ALL listed gateway-relative paths exist (HTTP 200), else exit 1')
   parser.add_argument('--gateway-url', default=os.environ.get('LOONGBIRD_GATEWAY_URL', ''),
-                      help='Base URL of Loongbird gateway (e.g. https://api.loongbird.cyjay.fun)')
+                      help='Base URL of Loongbird gateway (e.g. https://gateway.example.com)')
   parser.add_argument('--token', default=os.environ.get('LOONGBIRD_API_TOKEN', ''),
                       help='Bearer API token (sb_api_...)')
   parser.add_argument('--skip-if-exists', action='store_true',
@@ -638,6 +644,9 @@ def main() -> int:
       parser.error('--upload-dir or --stage-dir is required with --upload-github-release')
     if not args.github_repo or not args.engine_rev:
       parser.error('--github-repo and --engine-rev are required with --upload-github-release')
+    flutter_revs = list(args.flutter_revision)
+    if not flutter_revs and os.environ.get('GITHUB_SHA', '').strip():
+      flutter_revs.append(os.environ['GITHUB_SHA'].strip())
     return upload_staged_dir_to_github_release(
         target_dir,
         args.github_repo,
@@ -645,6 +654,8 @@ def main() -> int:
         tag_prefix=args.tag_prefix,
         upstream_engine_rev=args.upstream_engine_rev.strip(),
         manifest_snippet_out=args.write_manifest_snippet,
+        flutter_revisions=flutter_revs or None,
+        skip_metadata_refresh=args.skip_metadata_refresh,
     )
 
   if args.upload_dir:

@@ -4,9 +4,9 @@ name: Loongbird 鸿蒙（OHOS ARM64）引擎构建与验证
 # directly via `DEPS_ohos` with sccache, Swatinem/rust-cache, cached OHOS Native NDK,
 # and Apple Silicon cross-compilation for macOS x64 host tools:
 #   - Linux x64 (`ubuntu-22.04`): Full OHOS ARM64 Release Engine (`libflutter.so`) + Linux host tools
-#   - macOS ARM64 (`macos-15`): Native macOS ARM64 OHOS host tools + patch
-#   - macOS x64 (`macos-15` cross-compile + Rosetta 2): macOS x86_64 OHOS host tools + patch
-#   - macOS Universal (`macos-15`): `lipo -create` Universal `darwin-x64.zip`
+#   - macOS ARM64 (`macos-latest`): Native macOS ARM64 OHOS host tools + patch
+#   - macOS x64 (`macos-latest` cross-compile + Rosetta 2): macOS x86_64 OHOS host tools + patch
+#   - macOS Universal (`macos-latest`): `lipo -create` Universal `darwin-x64.zip`
 #   - Windows x64 (`windows-2022`): Native Windows OHOS host tools + patch.exe
 
 permissions:
@@ -63,7 +63,7 @@ on:
         type: string
         default: 'https://repo.huaweicloud.com/openharmony/os/6.0-Release/L2-SDK-MAC-M1-PUBLIC.tar.gz'
       ohos_mac_x64_sdk_url:
-        description: 'OpenHarmony 6.0-Release macOS x64 SDK 压缩包地址（已弃用，macOS x64 工具统一在 macos-15 上交叉编译）'
+        description: 'OpenHarmony 6.0-Release macOS x64 SDK 压缩包地址（已弃用，macOS x64 工具统一在 Apple Silicon runner 上交叉编译）'
         type: string
         default: 'https://repo.huaweicloud.com/openharmony/os/6.0-Release/ohos-sdk-mac-public.tar.gz'
       run_verify:
@@ -79,11 +79,12 @@ on:
         type: string
         default: ''
       macos_runner:
-        description: 'Apple Silicon macOS runner 标签（macos-latest / macos-15）'
+        description: 'Apple Silicon macOS runner 标签（默认 macos-latest；若排队拥塞可临时切换 macos-15）'
         type: choice
         default: macos-latest
         options:
           - macos-latest
+          - macos-26
           - macos-15
 
 concurrency:
@@ -107,8 +108,10 @@ jobs:
 
       - name: Compute OHOS Linux NDK cache key
         id: ndk_key
+        env:
+          OHOS_SDK_URL: ${{ inputs.ohos_sdk_url }}
         run: |
-          HASH="$(printf '%s' "${{ inputs.ohos_sdk_url }}" | sha256sum | cut -c1-12)"
+          HASH="$(printf '%s' "$OHOS_SDK_URL" | sha256sum | cut -c1-12)"
           echo "key=ohos-ndk-v1-linux-x64-${HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Restore cached OpenHarmony Native NDK
@@ -119,10 +122,12 @@ jobs:
           key: ${{ steps.ndk_key.outputs.key }}
 
       - name: Download & extract OpenHarmony 6.0-Release Linux Native NDK
+        env:
+          OHOS_SDK_URL: ${{ inputs.ohos_sdk_url }}
         run: |
           if [ "${{ steps.ndk_cache.outputs.cache-hit }}" != "true" ]; then
             mkdir -p "$HOME/ohos_sdk"
-            curl -fSL --retry 3 "${{ inputs.ohos_sdk_url }}" -o "$HOME/ohos_sdk/sdk.tar.gz"
+            curl -fSL --retry 3 "$OHOS_SDK_URL" -o "$HOME/ohos_sdk/sdk.tar.gz"
             tar -xzf "$HOME/ohos_sdk/sdk.tar.gz" -C "$HOME/ohos_sdk" --wildcards '*native-linux-x64-*.zip'
             rm -f "$HOME/ohos_sdk/sdk.tar.gz"
             NATIVE_ZIP=$(find "$HOME/ohos_sdk" -name 'native-linux-x64-*.zip' | head -n 1)
@@ -226,12 +231,14 @@ jobs:
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --upload-dir staged_artifacts \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
@@ -247,13 +254,14 @@ jobs:
             --platform-dill "$PWD/engine/src/out/ohos_release_arm64/vm_platform_product.dill"
 
   # ==========================================================================
-  # macOS ARM64 — Native OHOS Host Tools (gen_snapshot + analyze_snapshot + patch)
+  # macOS Universal (ARM64 + x64 + lipo) — Single Apple Silicon job
+  # Reuses one NDK download, one gclient sync, and one sccache for both arches.
   # ==========================================================================
-  ohos-macos-arm64-tools:
-    if: ${{ inputs.hosts == 'all' || inputs.hosts == 'macos' || inputs.hosts == 'macos-arm64' }}
+  ohos-macos-tools:
+    if: ${{ inputs.hosts == 'all' || inputs.hosts == 'macos' || inputs.hosts == 'macos-arm64' || inputs.hosts == 'macos-x64' || inputs.hosts == 'macos-universal' }}
     runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
-    timeout-minutes: 120
-    name: '🍎 OHOS macOS ARM64 Host Tools (gen_snapshot + analyze_snapshot + patch)'
+    timeout-minutes: 150
+    name: '🍎 OHOS macOS Universal Host Tools (arm64 + x64 + lipo)'
     steps:
       - name: Checkout loongbird_flutter (OHOS branch)
         uses: actions/checkout@v4
@@ -262,8 +270,10 @@ jobs:
 
       - name: Compute OHOS macOS ARM64 NDK cache key
         id: ndk_key
+        env:
+          OHOS_MAC_ARM64_SDK_URL: ${{ inputs.ohos_mac_arm64_sdk_url }}
         run: |
-          HASH="$(printf '%s' "${{ inputs.ohos_mac_arm64_sdk_url }}" | shasum -a 256 | cut -c1-12)"
+          HASH="$(printf '%s' "$OHOS_MAC_ARM64_SDK_URL" | shasum -a 256 | cut -c1-12)"
           echo "key=ohos-ndk-v1-macos-arm64-${HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Restore cached OpenHarmony macOS ARM64 Native NDK
@@ -274,10 +284,12 @@ jobs:
           key: ${{ steps.ndk_key.outputs.key }}
 
       - name: Download & extract OpenHarmony 6.0-Release macOS ARM64 Native NDK
+        env:
+          OHOS_MAC_ARM64_SDK_URL: ${{ inputs.ohos_mac_arm64_sdk_url }}
         run: |
           if [ "${{ steps.ndk_cache.outputs.cache-hit }}" != "true" ]; then
             mkdir -p "$HOME/ohos_sdk"
-            curl -fSL --retry 3 "${{ inputs.ohos_mac_arm64_sdk_url }}" -o "$HOME/ohos_sdk/sdk.tar.gz"
+            curl -fSL --retry 3 "$OHOS_MAC_ARM64_SDK_URL" -o "$HOME/ohos_sdk/sdk.tar.gz"
             tar -xzf "$HOME/ohos_sdk/sdk.tar.gz" -C "$HOME/ohos_sdk" '*native*.zip'
             rm -f "$HOME/ohos_sdk/sdk.tar.gz"
             NATIVE_ZIP=$(find "$HOME/ohos_sdk" -name '*native*.zip' | head -n 1)
@@ -299,17 +311,19 @@ jobs:
           deps-file: DEPS_ohos
           download-dart-sdk: 'True'
           install-ninja-brew: 'true'
-          rust-target: aarch64-apple-darwin
+          rust-target: aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Setup sccache & Rust build caches
         uses: ./.github/actions/setup-build-cache
         with:
-          cache-scope: ohos-tools-macos-arm64
-          cache-size: '1G'
+          cache-scope: ohos-tools-macos
+          cache-size: '1500M'
 
-      - name: Build macOS ARM64 OHOS gen_snapshot, analyze_snapshot, aot-tools.dill & patch
+      - name: Build macOS ARM64 & x64 OHOS gen_snapshot, analyze_snapshot, aot-tools.dill & patch
         run: |
           cargo build --release --target aarch64-apple-darwin \
+            --manifest-path engine/src/flutter/third_party/updater/patch/Cargo.toml
+          cargo build --release --target x86_64-apple-darwin \
             --manifest-path engine/src/flutter/third_party/updater/patch/Cargo.toml
 
           python3 shorebird/ci/loongbird/run_gn.py -- \
@@ -328,148 +342,6 @@ jobs:
           ninja -C engine/src/out/ohos_release_arm64 \
             flutter/shell/platform/ohos:gen_snapshot \
             flutter/shell/platform/ohos:analyze_snapshot \
-            flutter/third_party/dart/runtime/vm:vm_platform_product
-
-          DART_BIN="$GITHUB_WORKSPACE/engine/src/flutter/prebuilts/macos-arm64/dart-sdk/bin/dart"
-          (
-            cd engine/src/flutter/third_party/dart/pkg/aot_tools
-            "$DART_BIN" pub get --no-precompile
-            "$DART_BIN" compile kernel bin/aot_tools.dart \
-              -o "$GITHUB_WORKSPACE/engine/src/out/ohos_release_arm64/aot-tools.dill"
-          )
-
-      - name: Flush sccache stats
-        if: always()
-        uses: ./.github/actions/flush-sccache
-
-      - name: Stage macOS ARM64 OHOS host artifacts
-        run: |
-          mkdir -p staged_tmp/mac_tools
-          unzip -q engine/src/out/ohos_release_arm64/zip_archives/ohos-arm64-release/darwin-x64.zip -d staged_tmp/mac_tools
-          unzip -q engine/src/out/ohos_release_arm64/zip_archives/ohos-arm64-release/analyze-snapshot-darwin-x64.zip -d staged_tmp/mac_tools
-          chmod +x staged_tmp/mac_tools/gen_snapshot staged_tmp/mac_tools/analyze_snapshot
-          lipo -archs staged_tmp/mac_tools/gen_snapshot | grep -q arm64
-          lipo -archs staged_tmp/mac_tools/analyze_snapshot | grep -q arm64
-          (cd staged_tmp/mac_tools && zip -q ../darwin-arm64.zip gen_snapshot analyze_snapshot)
-
-          python3 shorebird/ci/loongbird/upload_artifacts.py \
-            --zip-file "engine/src/flutter/third_party/updater/target/aarch64-apple-darwin/release/patch=staged_tmp/patch-darwin-arm64.zip:patch" \
-            --stage-dir staged_artifacts \
-            --map "staged_tmp/darwin-arm64.zip=flutter_infra_release/flutter/${ENGINE_REV}/ohos-arm64-release/darwin-arm64.zip" \
-            --map "engine/src/out/ohos_release_arm64/aot-tools.dill=shorebird/${ENGINE_REV}/aot-tools.dill" \
-            --map "staged_tmp/patch-darwin-arm64.zip=shorebird/${ENGINE_REV}/patch-darwin-arm64.zip"
-
-      - name: Upload GitHub Actions artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: loongbird-ohos-arm64-tools-darwin-arm64-${{ env.ENGINE_REV }}
-          path: staged_artifacts
-          retention-days: 14
-
-      - name: Publish to GitHub Release
-        if: ${{ inputs.upload_to_github_release }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 shorebird/ci/loongbird/upload_artifacts.py \
-            --upload-dir staged_artifacts \
-            --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
-            --engine-rev "$ENGINE_REV" \
-            --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
-
-      - name: Verify macOS ARM64 OHOS 2-pass DD linking & patch bidiff
-        if: ${{ inputs.run_verify }}
-        run: |
-          python3 shorebird/ci/loongbird/verify_ohos_engine.py \
-            --artifacts-dir staged_artifacts \
-            --engine-rev "$ENGINE_REV" \
-            --host-os darwin \
-            --host-arch arm64 \
-            --host-tools-only \
-            --dart-sdk "$PWD/engine/src/flutter/prebuilts/macos-arm64/dart-sdk" \
-            --platform-dill "$PWD/engine/src/out/ohos_release_arm64/vm_platform_product.dill"
-
-  # ==========================================================================
-  # macOS x64 — Cross-compiled on Apple Silicon (macos-15) + Rosetta 2 Verify
-  # ==========================================================================
-  ohos-macos-x64-tools:
-    if: ${{ inputs.hosts == 'all' || inputs.hosts == 'macos' || inputs.hosts == 'macos-x64' }}
-    runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
-    timeout-minutes: 120
-    name: '🍏 OHOS macOS x64 Host Tools (Cross on Apple Silicon)'
-    steps:
-      - name: Checkout loongbird_flutter (OHOS branch)
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: Compute OHOS macOS ARM64 NDK cache key
-        id: ndk_key
-        run: |
-          HASH="$(printf '%s' "${{ inputs.ohos_mac_arm64_sdk_url }}" | shasum -a 256 | cut -c1-12)"
-          echo "key=ohos-ndk-v1-macos-arm64-${HASH}" >> "$GITHUB_OUTPUT"
-
-      - name: Restore cached OpenHarmony macOS ARM64 Native NDK
-        id: ndk_cache
-        uses: actions/cache@v4
-        with:
-          path: ~/ohos_sdk/native_extract
-          key: ${{ steps.ndk_key.outputs.key }}
-
-      - name: Download & extract OpenHarmony 6.0-Release macOS ARM64 Native NDK
-        run: |
-          if [ "${{ steps.ndk_cache.outputs.cache-hit }}" != "true" ]; then
-            mkdir -p "$HOME/ohos_sdk"
-            curl -fSL --retry 3 "${{ inputs.ohos_mac_arm64_sdk_url }}" -o "$HOME/ohos_sdk/sdk.tar.gz"
-            tar -xzf "$HOME/ohos_sdk/sdk.tar.gz" -C "$HOME/ohos_sdk" '*native*.zip'
-            rm -f "$HOME/ohos_sdk/sdk.tar.gz"
-            NATIVE_ZIP=$(find "$HOME/ohos_sdk" -name '*native*.zip' | head -n 1)
-            test -f "$NATIVE_ZIP"
-            mkdir -p "$HOME/ohos_sdk/native_extract"
-            unzip -q "$NATIVE_ZIP" -d "$HOME/ohos_sdk/native_extract"
-            rm -f "$NATIVE_ZIP"
-          fi
-          OHOS_NDK_HOME=$(find "$HOME/ohos_sdk/native_extract" -maxdepth 3 -type d -name 'native' | head -n 1)
-          test -x "$OHOS_NDK_HOME/llvm/bin/clang"
-          test -d "$OHOS_NDK_HOME/sysroot"
-          echo "OHOS_NDK_HOME=$OHOS_NDK_HOME" >> "$GITHUB_ENV"
-          echo "OHOS_NDK_HOME=$OHOS_NDK_HOME (cache-hit=${{ steps.ndk_cache.outputs.cache-hit }})"
-
-      - name: Setup engine build environment
-        uses: ./.github/actions/setup-engine-env
-        with:
-          github-token: ${{ secrets.LOONGBIRD_GITHUB_TOKEN }}
-          deps-file: DEPS_ohos
-          download-dart-sdk: 'True'
-          install-ninja-brew: 'true'
-          rust-target: x86_64-apple-darwin
-
-      - name: Setup sccache & Rust build caches
-        uses: ./.github/actions/setup-build-cache
-        with:
-          cache-scope: ohos-tools-macos-x64
-          cache-size: '1G'
-
-      - name: Build macOS x64 OHOS gen_snapshot, analyze_snapshot, aot-tools.dill & patch
-        run: |
-          cargo build --release --target x86_64-apple-darwin \
-            --manifest-path engine/src/flutter/third_party/updater/patch/Cargo.toml
-
-          python3 shorebird/ci/loongbird/run_gn.py -- \
-            --ohos \
-            --ohos-cpu=arm64 \
-            --runtime-mode=release \
-            --target-sysroot "$OHOS_NDK_HOME/sysroot" \
-            --target-toolchain "$OHOS_NDK_HOME/llvm" \
-            --target-triple arm64-linux-ohos \
-            --embedder-for-target \
-            --disable-desktop-embeddings \
-            --no-build-embedder-examples \
-            --ohos-api-int 13 \
-            --unuse-bisheng
-
-          ninja -C engine/src/out/ohos_release_arm64 \
             flutter/shell/platform/ohos:mac_x64_host_tools \
             flutter/third_party/dart/runtime/vm:vm_platform_product
 
@@ -485,139 +357,65 @@ jobs:
         if: always()
         uses: ./.github/actions/flush-sccache
 
-      - name: Stage macOS x64 OHOS host artifacts
+      - name: Stage macOS ARM64, x64 & Universal OHOS host artifacts
         run: |
-          mkdir -p staged_tmp/mac_tools
-          cp engine/src/out/ohos_release_arm64/clang_x64/gen_snapshot staged_tmp/mac_tools/gen_snapshot
-          cp engine/src/out/ohos_release_arm64/clang_x64/analyze_snapshot staged_tmp/mac_tools/analyze_snapshot
-          chmod +x staged_tmp/mac_tools/gen_snapshot staged_tmp/mac_tools/analyze_snapshot
-          lipo -archs staged_tmp/mac_tools/gen_snapshot | grep -q x86_64
-          lipo -archs staged_tmp/mac_tools/analyze_snapshot | grep -q x86_64
-          lipo -archs engine/src/flutter/third_party/updater/target/x86_64-apple-darwin/release/patch | grep -q x86_64
-          (cd staged_tmp/mac_tools && zip -q ../darwin-x64.zip gen_snapshot analyze_snapshot)
+          # ARM64
+          rm -rf staged_tmp staged_arm64 staged_x64 staged_universal
+          mkdir -p staged_tmp/arm64 staged_tmp/x64 staged_tmp/universal
+          unzip -q engine/src/out/ohos_release_arm64/zip_archives/ohos-arm64-release/darwin-x64.zip -d staged_tmp/arm64
+          unzip -q engine/src/out/ohos_release_arm64/zip_archives/ohos-arm64-release/analyze-snapshot-darwin-x64.zip -d staged_tmp/arm64
+          chmod +x staged_tmp/arm64/gen_snapshot staged_tmp/arm64/analyze_snapshot
+          lipo -archs staged_tmp/arm64/gen_snapshot | grep -q arm64
+          lipo -archs staged_tmp/arm64/analyze_snapshot | grep -q arm64
+          (cd staged_tmp/arm64 && zip -q ../darwin-arm64.zip gen_snapshot analyze_snapshot)
+          python3 shorebird/ci/loongbird/upload_artifacts.py \
+            --zip-file "engine/src/flutter/third_party/updater/target/aarch64-apple-darwin/release/patch=staged_tmp/patch-darwin-arm64.zip:patch" \
+            --stage-dir staged_arm64 \
+            --map "staged_tmp/darwin-arm64.zip=flutter_infra_release/flutter/${ENGINE_REV}/ohos-arm64-release/darwin-arm64.zip" \
+            --map "engine/src/out/ohos_release_arm64/aot-tools.dill=shorebird/${ENGINE_REV}/aot-tools.dill" \
+            --map "staged_tmp/patch-darwin-arm64.zip=shorebird/${ENGINE_REV}/patch-darwin-arm64.zip"
 
+          # x64
+          cp engine/src/out/ohos_release_arm64/clang_x64/gen_snapshot staged_tmp/x64/gen_snapshot
+          cp engine/src/out/ohos_release_arm64/clang_x64/analyze_snapshot staged_tmp/x64/analyze_snapshot
+          chmod +x staged_tmp/x64/gen_snapshot staged_tmp/x64/analyze_snapshot
+          lipo -archs staged_tmp/x64/gen_snapshot | grep -q x86_64
+          lipo -archs staged_tmp/x64/analyze_snapshot | grep -q x86_64
+          lipo -archs engine/src/flutter/third_party/updater/target/x86_64-apple-darwin/release/patch | grep -q x86_64
+          (cd staged_tmp/x64 && zip -q ../darwin-x64.zip gen_snapshot analyze_snapshot)
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --zip-file "engine/src/flutter/third_party/updater/target/x86_64-apple-darwin/release/patch=staged_tmp/patch-darwin-x64.zip:patch" \
-            --stage-dir staged_artifacts \
+            --stage-dir staged_x64 \
             --map "staged_tmp/darwin-x64.zip=flutter_infra_release/flutter/${ENGINE_REV}/ohos-arm64-release/darwin-x64.zip" \
             --map "engine/src/out/ohos_release_arm64/aot-tools.dill=shorebird/${ENGINE_REV}/aot-tools.dill" \
             --map "staged_tmp/patch-darwin-x64.zip=shorebird/${ENGINE_REV}/patch-darwin-x64.zip"
 
-      - name: Upload GitHub Actions artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: loongbird-ohos-arm64-tools-darwin-x64-${{ env.ENGINE_REV }}
-          path: staged_artifacts
-          retention-days: 14
-
-      - name: Publish to GitHub Release
-        if: ${{ inputs.upload_to_github_release }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 shorebird/ci/loongbird/upload_artifacts.py \
-            --upload-dir staged_artifacts \
-            --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
-            --engine-rev "$ENGINE_REV" \
-            --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
-
-      - name: Verify macOS x64 OHOS 2-pass DD linking & patch bidiff (Rosetta 2)
-        if: ${{ inputs.run_verify }}
-        run: |
-          if ! /usr/bin/pgrep -q oahd; then
-            softwareupdate --install-rosetta --agree-to-license || true
-          fi
-          python3 shorebird/ci/loongbird/verify_ohos_engine.py \
-            --artifacts-dir staged_artifacts \
-            --engine-rev "$ENGINE_REV" \
-            --host-os darwin \
-            --host-arch x64 \
-            --host-tools-only \
-            --dart-sdk "$PWD/engine/src/flutter/prebuilts/macos-arm64/dart-sdk" \
-            --platform-dill "$PWD/engine/src/out/ohos_release_arm64/vm_platform_product.dill"
-
-  # ==========================================================================
-  # macOS Universal — Lipo arm64 + x86_64 into ohos-arm64-release/darwin-x64.zip
-  # ==========================================================================
-  ohos-macos-universal:
-    if: >-
-      ${{
-        always() &&
-        !cancelled() &&
-        (
-          (inputs.hosts == 'macos-universal') ||
-          (
-            (inputs.hosts == 'all' || inputs.hosts == 'macos') &&
-            needs.ohos-macos-arm64-tools.result == 'success' &&
-            needs.ohos-macos-x64-tools.result == 'success'
-          )
-        )
-      }}
-    needs:
-      - ohos-macos-arm64-tools
-      - ohos-macos-x64-tools
-    runs-on: macos-15-intel
-    timeout-minutes: 15
-    name: '🧬 OHOS macOS Universal Bundle (arm64 + x86_64 darwin-x64.zip)'
-    steps:
-      - name: Checkout loongbird_flutter (OHOS branch)
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: Resolve ENGINE_REV
-        run: |
-          ENGINE_REV="$(tr -d '[:space:]' < bin/internal/engine.version)"
-          echo "ENGINE_REV=$ENGINE_REV" >> "$GITHUB_ENV"
-
-      - name: Download macOS ARM64 & x64 OHOS tool artifacts (current run or latest non-expired)
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        run: |
-          python3 - <<'PY'
-          import os, sys, tempfile
-          from pathlib import Path
-
-          sys.path.insert(0, str(Path('shorebird/ci/loongbird').resolve()))
-          import fetch_gha_artifacts as fetcher
-
-          rev = os.environ['ENGINE_REV'].strip()
-          repo = os.environ['GITHUB_REPOSITORY']
-          token = os.environ['GITHUB_TOKEN']
-          run_id = os.environ.get('CURRENT_RUN_ID') or None
-
-          for arch in ('arm64', 'x64'):
-            name = f'loongbird-ohos-arm64-tools-darwin-{arch}-{rev}'
-            art = fetcher._find_artifact(repo, token, name, run_id)
-            out_dir = Path(f'downloaded_mac/{name}').resolve()
-            out_dir.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory() as tmp:
-              zip_path = Path(tmp) / f'{name}.zip'
-              fetcher._download_zip(art['archive_download_url'], token, zip_path)
-              count = fetcher._extract_merge(zip_path, out_dir)
-            print(f'[ohos-universal] fetched {name} (id={art["id"]}, files={count})', flush=True)
-          PY
-
-      - name: Create Universal macOS binaries (lipo arm64 + x86_64)
-        run: |
-          ARM_ZIP="downloaded_mac/loongbird-ohos-arm64-tools-darwin-arm64-${ENGINE_REV}/flutter_infra_release/flutter/${ENGINE_REV}/ohos-arm64-release/darwin-arm64.zip"
-          X64_ZIP="downloaded_mac/loongbird-ohos-arm64-tools-darwin-x64-${ENGINE_REV}/flutter_infra_release/flutter/${ENGINE_REV}/ohos-arm64-release/darwin-x64.zip"
-          mkdir -p work/arm64 work/x64 work/universal
-          unzip -q "$ARM_ZIP" -d work/arm64
-          unzip -q "$X64_ZIP" -d work/x64
+          # Universal (lipo arm64 + x86_64)
           for bin in gen_snapshot analyze_snapshot; do
-            lipo -create "work/arm64/${bin}" "work/x64/${bin}" -output "work/universal/${bin}"
-            chmod +x "work/universal/${bin}"
-            ARCHS="$(lipo -archs "work/universal/${bin}")"
+            lipo -create "staged_tmp/arm64/${bin}" "staged_tmp/x64/${bin}" -output "staged_tmp/universal/${bin}"
+            chmod +x "staged_tmp/universal/${bin}"
+            ARCHS="$(lipo -archs "staged_tmp/universal/${bin}")"
             echo "Universal ${bin} archs: ${ARCHS}"
             echo "$ARCHS" | grep -q "arm64"
             echo "$ARCHS" | grep -q "x86_64"
           done
-          (cd work/universal && zip -q ../darwin-x64.zip gen_snapshot analyze_snapshot)
+          (cd staged_tmp/universal && zip -q ../darwin-universal-x64.zip gen_snapshot analyze_snapshot)
           mkdir -p "staged_universal/flutter_infra_release/flutter/${ENGINE_REV}/ohos-arm64-release"
-          cp work/darwin-x64.zip "staged_universal/flutter_infra_release/flutter/${ENGINE_REV}/ohos-arm64-release/darwin-x64.zip"
+          cp staged_tmp/darwin-universal-x64.zip "staged_universal/flutter_infra_release/flutter/${ENGINE_REV}/ohos-arm64-release/darwin-x64.zip"
+
+      - name: Upload GitHub Actions artifacts (arm64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: loongbird-ohos-arm64-tools-darwin-arm64-${{ env.ENGINE_REV }}
+          path: staged_arm64
+          retention-days: 14
+
+      - name: Upload GitHub Actions artifacts (x64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: loongbird-ohos-arm64-tools-darwin-x64-${{ env.ENGINE_REV }}
+          path: staged_x64
+          retention-days: 14
 
       - name: Upload Universal macOS OHOS artifact
         uses: actions/upload-artifact@v4
@@ -626,17 +424,50 @@ jobs:
           path: staged_universal
           retention-days: 14
 
-      - name: Publish Universal macOS OHOS bundle to GitHub Release
+      - name: Publish macOS OHOS bundles to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
+          rm -rf staged_release_macos
+          cp -a staged_arm64 staged_release_macos
+          cp -a staged_x64/. staged_release_macos/
+          cp -a staged_universal/. staged_release_macos/
           python3 shorebird/ci/loongbird/upload_artifacts.py \
-            --upload-dir staged_universal \
+            --upload-dir staged_release_macos \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
+
+      - name: Verify macOS ARM64 OHOS 2-pass DD linking & patch bidiff
+        if: ${{ inputs.run_verify }}
+        run: |
+          python3 shorebird/ci/loongbird/verify_ohos_engine.py \
+            --artifacts-dir staged_arm64 \
+            --engine-rev "$ENGINE_REV" \
+            --host-os darwin \
+            --host-arch arm64 \
+            --host-tools-only \
+            --dart-sdk "$PWD/engine/src/flutter/prebuilts/macos-arm64/dart-sdk" \
+            --platform-dill "$PWD/engine/src/out/ohos_release_arm64/vm_platform_product.dill"
+
+      - name: Verify macOS x64 OHOS 2-pass DD linking & patch bidiff (Rosetta 2)
+        if: ${{ inputs.run_verify }}
+        run: |
+          if ! /usr/bin/pgrep -q oahd; then
+            softwareupdate --install-rosetta --agree-to-license || true
+          fi
+          python3 shorebird/ci/loongbird/verify_ohos_engine.py \
+            --artifacts-dir staged_x64 \
+            --engine-rev "$ENGINE_REV" \
+            --host-os darwin \
+            --host-arch x64 \
+            --host-tools-only \
+            --dart-sdk "$PWD/engine/src/flutter/prebuilts/macos-arm64/dart-sdk" \
+            --platform-dill "$PWD/engine/src/out/ohos_release_arm64/vm_platform_product.dill"
 
   # ==========================================================================
   # Windows x64 — Native OHOS Host Tools (gen_snapshot.exe + analyze_snapshot.exe + patch.exe)
@@ -736,12 +567,14 @@ jobs:
         if: ${{ inputs.upload_to_github_release }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python shorebird/ci/loongbird/upload_artifacts.py `
             --upload-dir staged_artifacts `
             --upload-github-release `
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" `
+            --skip-metadata-refresh `
+            --github-repo "$env:TARGET_REPO" `
             --engine-rev "$env:ENGINE_REV" `
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 

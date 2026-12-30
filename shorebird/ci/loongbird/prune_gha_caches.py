@@ -44,7 +44,7 @@ def _api(method: str, path: str, token: str) -> tuple[int, dict | None]:
 
 def _scope_group(key: str) -> str | None:
     """Group cache keys into logical per-target scopes for deduplication."""
-    if key.startswith("sccache-v1-"):
+    if key.startswith(("sccache-v1-", "sccache-v2-")):
         return _SHA_SUFFIX_RE.sub("", key)
     if key.startswith("ccache-v1-"):
         # hendrikmuhs/ccache-action appends a timestamp/hash suffix to `key`

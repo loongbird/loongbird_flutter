@@ -14,7 +14,7 @@ a physical HarmonyOS device, or an external gateway:
     * Compiles BASE and PATCH1 OHOS ARM64 ELF `libapp.so` snapshots with our
       OHOS `gen_snapshot` (`--snapshot_kind=app-aot-elf`, asserts `EM_AARCH64`)
     * Runs `analyze_snapshot` & `aot_tools link --reporter=json` (2-pass DD)
-    * Asserts link percentage >= 95.0% (small smoke app) and valid non-empty
+    * Asserts link percentage >= 30.0% (small smoke app) and valid non-empty
       `.vmcode` output containing Dart snapshot symbols
 
   Stage 3 — Rust `patch` Binary Diff CLI (`patch-linux-x64`):

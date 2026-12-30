@@ -65,7 +65,13 @@ def _download_zip(url: str, token: str, dest: Path) -> None:
         shutil.copyfileobj(resp, out, length=1024 * 1024)
 
 
-def _find_artifact(repo: str, token: str, name: str, current_run_id: str | None) -> dict:
+def _find_artifact(
+    repo: str,
+    token: str,
+    name: str,
+    current_run_id: str | None,
+    expected_branch: str | None = None,
+) -> dict:
     # 1. Prefer an artifact produced by the current workflow run if available.
     if current_run_id:
         run_url = (
@@ -78,16 +84,22 @@ def _find_artifact(repo: str, token: str, name: str, current_run_id: str | None)
             candidates.sort(key=lambda a: a.get("created_at", ""), reverse=True)
             return candidates[0]
 
-    # 2. Fall back to the latest non-expired artifact in the repository matching `name`.
+    # 2. Fall back to the latest non-expired artifact matching `name` (and branch when requested).
     repo_url = (
         f"https://api.github.com/repos/{repo}/actions/artifacts"
-        f"?name={urllib.parse.quote(name)}&per_page=20"
+        f"?name={urllib.parse.quote(name)}&per_page=100"
     )
     data = _gh_get_json(repo_url, token)
     candidates = [a for a in data.get("artifacts", []) if not a.get("expired")]
+    if expected_branch:
+        candidates = [
+            a for a in candidates
+            if (a.get("workflow_run") or {}).get("head_branch") == expected_branch
+        ]
     if not candidates:
+        branch_hint = f" on branch '{expected_branch}'" if expected_branch else ""
         raise RuntimeError(
-            f"No non-expired GitHub Actions artifact named '{name}' found in {repo}"
+            f"No non-expired GitHub Actions artifact named '{name}' found in {repo}{branch_hint}"
         )
     candidates.sort(key=lambda a: a.get("created_at", ""), reverse=True)
     return candidates[0]
@@ -125,6 +137,11 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="Also fetch optional host_debug artifacts (disabled by default; gateway 302s upstream).",
     )
+    parser.add_argument(
+        "--skip-android-gen-snapshot",
+        action="store_true",
+        help="Skip fetching loongbird-<plat>-android-* artifacts (e.g. Linux Android gen_snapshot is built & verified by apple-android CI).",
+    )
     args = parser.parse_args(argv)
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
@@ -144,10 +161,13 @@ def main(argv: list[str]) -> int:
     else:
         artifact_names = [
             f"loongbird-{plat}-host-release-{rev}",
-            f"loongbird-{plat}-android-arm64-{rev}",
-            f"loongbird-{plat}-android-arm-{rev}",
-            f"loongbird-{plat}-android-x64-{rev}",
         ]
+        if not args.skip_android_gen_snapshot:
+            artifact_names.extend([
+                f"loongbird-{plat}-android-arm64-{rev}",
+                f"loongbird-{plat}-android-arm-{rev}",
+                f"loongbird-{plat}-android-x64-{rev}",
+            ])
         if args.include_host_debug:
             artifact_names.append(f"loongbird-{plat}-host-debug-{rev}")
 

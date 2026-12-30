@@ -57,6 +57,15 @@ jobs:
               errors.append(f'{p}: py_compile error: {exc}')
           print(f'Checked {len(py_files)} Python scripts.')
 
+          # 2b. Syntax-check CI shell scripts
+          import subprocess
+          sh_files = sorted(pathlib.Path('shorebird/ci/loongbird').glob('*.sh'))
+          for p in sh_files:
+            res = subprocess.run(['bash', '-n', str(p)], capture_output=True, text=True, check=False)
+            if res.returncode != 0:
+              errors.append(f'{p}: bash -n error: {(res.stderr or res.stdout).strip()}')
+          print(f'Checked {len(sh_files)} Shell scripts.')
+
           # 3. Enforce no github.com/shorebirdtech dependency in DEPS / CI
           policy_files = [
               p for p in [pathlib.Path('DEPS'), pathlib.Path('DEPS_ohos')]

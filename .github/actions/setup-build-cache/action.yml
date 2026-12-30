@@ -25,26 +25,56 @@ inputs:
 runs:
   using: composite
   steps:
-    # ---- Unix: sccache backed by local disk + actions/cache ----
+    # ---- Unix: sccache backed by local disk + actions/cache/restore (save runs in flush-sccache) ----
+    - name: Compute sccache environment key (Unix)
+      id: sccache_env
+      if: ${{ inputs.enable-sccache == 'true' && runner.os != 'Windows' }}
+      shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+        CACHE_SCOPE: ${{ inputs.cache-scope }}
+        REF_NAME: ${{ github.ref_name }}
+        COMMIT_SHA: ${{ github.sha }}
+      run: |
+        if [ "$RUNNER_OS" = "macOS" ]; then
+          XCODE_MAJOR="$(xcodebuild -version 2>/dev/null | awk '/^Xcode/{print $2}' | cut -d. -f1 || true)"
+          ENV_TAG="xcode-${XCODE_MAJOR:-unknown}-${RUNNER_ARCH}"
+        else
+          ENV_TAG="linux-${RUNNER_ARCH}"
+        fi
+        PREFIX_ANY="sccache-v2-${CACHE_SCOPE}-${ENV_TAG}-"
+        PREFIX_REF="${PREFIX_ANY}${REF_NAME}-"
+        SAVE_KEY="${PREFIX_REF}${COMMIT_SHA}"
+        echo "save_key=$SAVE_KEY" >> "$GITHUB_OUTPUT"
+        echo "prefix_ref=$PREFIX_REF" >> "$GITHUB_OUTPUT"
+        echo "prefix_any=$PREFIX_ANY" >> "$GITHUB_OUTPUT"
+        {
+          echo "LOONGBIRD_SCCACHE_SAVE_KEY=$SAVE_KEY"
+          echo "LOONGBIRD_SCCACHE_PRUNE_PREFIX=$PREFIX_REF"
+        } >> "$GITHUB_ENV"
+        echo "sccache key=$SAVE_KEY"
+
     - name: Install sccache (Unix)
       if: ${{ inputs.enable-sccache == 'true' && runner.os != 'Windows' }}
       uses: mozilla-actions/sccache-action@v0.0.9
 
-    - name: Restore/save sccache local disk cache (Unix)
+    - name: Restore sccache local disk cache (Unix)
+      id: sccache_restore
       if: ${{ inputs.enable-sccache == 'true' && runner.os != 'Windows' }}
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: ${{ runner.temp }}/sccache
-        key: sccache-v1-${{ inputs.cache-scope }}-${{ github.ref_name }}-${{ github.sha }}
+        key: ${{ steps.sccache_env.outputs.save_key }}
         restore-keys: |
-          sccache-v1-${{ inputs.cache-scope }}-${{ github.ref_name }}-
-          sccache-v1-${{ inputs.cache-scope }}-
-        save-always: true
+          ${{ steps.sccache_env.outputs.prefix_ref }}
+          ${{ steps.sccache_env.outputs.prefix_any }}
 
     - name: Configure & start sccache server (Unix)
       if: ${{ inputs.enable-sccache == 'true' && runner.os != 'Windows' }}
       shell: bash
       run: |
+        echo "LOONGBIRD_SCCACHE_CACHE_HIT=${{ steps.sccache_restore.outputs.cache-hit }}" >> "$GITHUB_ENV"
         if command -v sccache >/dev/null 2>&1; then
           SCCACHE_DIR="$RUNNER_TEMP/sccache"
           mkdir -p "$SCCACHE_DIR"
@@ -100,11 +130,15 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
+        CACHE_SCOPE: ${{ inputs.cache-scope }}
+        REF_NAME: ${{ github.ref_name }}
+        RUST_PREFIX: ${{ inputs.rust-key-prefix || inputs.cache-scope }}
       run: |
+        PRUNE_PREFIX="${LOONGBIRD_SCCACHE_PRUNE_PREFIX:-sccache-v2-${CACHE_SCOPE}-}"
         python3 shorebird/ci/loongbird/prune_gha_caches.py \
           --keep-latest 1 \
-          --prefix "sccache-v1-${{ inputs.cache-scope }}-${{ github.ref_name }}-" \
-          --prefix "v1-rust-${{ inputs.rust-key-prefix || inputs.cache-scope }}-"
+          --prefix "$PRUNE_PREFIX" \
+          --prefix "v1-rust-${RUST_PREFIX}-"
 
     - name: Prune older duplicate caches for this scope (Windows)
       if: ${{ runner.os == 'Windows' }}
@@ -112,8 +146,11 @@ runs:
       shell: pwsh
       env:
         GITHUB_TOKEN: ${{ github.token }}
+        CACHE_SCOPE: ${{ inputs.cache-scope }}
+        REF_NAME: ${{ github.ref_name }}
+        RUST_PREFIX: ${{ inputs.rust-key-prefix || inputs.cache-scope }}
       run: |
         python shorebird/ci/loongbird/prune_gha_caches.py `
           --keep-latest 1 `
-          --prefix "ccache-v1-${{ inputs.cache-scope }}-${{ github.ref_name }}" `
-          --prefix "v1-rust-${{ inputs.rust-key-prefix || inputs.cache-scope }}-"
+          --prefix "ccache-v1-$env:CACHE_SCOPE-$env:REF_NAME" `
+          --prefix "v1-rust-$env:RUST_PREFIX-"

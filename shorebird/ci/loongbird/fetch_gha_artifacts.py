@@ -65,7 +65,13 @@ def _download_zip(url: str, token: str, dest: Path) -> None:
         shutil.copyfileobj(resp, out, length=1024 * 1024)
 
 
-def _find_artifact(repo: str, token: str, name: str, current_run_id: str | None) -> dict:
+def _find_artifact(
+    repo: str,
+    token: str,
+    name: str,
+    current_run_id: str | None,
+    expected_branch: str | None = None,
+) -> dict:
     # 1. Prefer an artifact produced by the current workflow run if available.
     if current_run_id:
         run_url = (
@@ -78,16 +84,22 @@ def _find_artifact(repo: str, token: str, name: str, current_run_id: str | None)
             candidates.sort(key=lambda a: a.get("created_at", ""), reverse=True)
             return candidates[0]
 
-    # 2. Fall back to the latest non-expired artifact in the repository matching `name`.
+    # 2. Fall back to the latest non-expired artifact matching `name` (and branch when requested).
     repo_url = (
         f"https://api.github.com/repos/{repo}/actions/artifacts"
-        f"?name={urllib.parse.quote(name)}&per_page=20"
+        f"?name={urllib.parse.quote(name)}&per_page=100"
     )
     data = _gh_get_json(repo_url, token)
     candidates = [a for a in data.get("artifacts", []) if not a.get("expired")]
+    if expected_branch:
+        candidates = [
+            a for a in candidates
+            if (a.get("workflow_run") or {}).get("head_branch") == expected_branch
+        ]
     if not candidates:
+        branch_hint = f" on branch '{expected_branch}'" if expected_branch else ""
         raise RuntimeError(
-            f"No non-expired GitHub Actions artifact named '{name}' found in {repo}"
+            f"No non-expired GitHub Actions artifact named '{name}' found in {repo}{branch_hint}"
         )
     candidates.sort(key=lambda a: a.get("created_at", ""), reverse=True)
     return candidates[0]

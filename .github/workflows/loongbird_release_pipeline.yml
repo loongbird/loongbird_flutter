@@ -45,6 +45,34 @@ on:
           - macos-android
           - ios-arm64
           - android
+      macos_runner:
+        description: 'Apple Silicon macOS runner 标签（用于 macos-arm64 / macos-android / ios-arm64）'
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-26
+          - macos-15
+          - macos-26-intel
+          - macos-15-intel
+      macos_x64_runner:
+        description: 'Intel/通用 macOS runner 标签（用于 macos-x64 / macos-universal）'
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
+          - macos-latest
+          - macos-26
+          - macos-15
+      strict:
+        description: '发布严格校验模式（auto：仅全量构建时开启；true/false 显式指定）'
+        type: choice
+        default: auto
+        options:
+          - auto
+          - 'true'
+          - 'false'
       upstream_engine_rev:
         description: '上游官方 Flutter 引擎修订号（未自建的 host_debug 走网关 302 回源时使用）'
         type: string
@@ -94,6 +122,8 @@ jobs:
       targets: ${{ inputs.apple_android_targets }}
       run_verify: true
       upload_to_github_release: false
+      macos_runner: ${{ inputs.macos_runner }}
+      macos_x64_runner: ${{ inputs.macos_x64_runner }}
     secrets: inherit
 
   publish-and-verify:
@@ -106,7 +136,7 @@ jobs:
     with:
       flavor: google
       upstream_engine_rev: ${{ inputs.upstream_engine_rev }}
-      strict: ${{ !inputs.skip_build }}
+      strict: ${{ inputs.strict == 'true' || (inputs.strict == 'auto' && !inputs.skip_build && inputs.desktop_platforms == 'all' && inputs.apple_android_targets == 'all') }}
       sync_to_loongbird: ${{ inputs.sync_to_loongbird }}
       loongbird_branch: ${{ inputs.loongbird_branch }}
       sync_mode: ${{ inputs.sync_mode }}

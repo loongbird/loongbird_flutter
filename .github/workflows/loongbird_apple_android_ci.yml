@@ -2,10 +2,10 @@ name: Loongbird Apple 与 Android 引擎构建与验证
 
 # Builds and verifies Apple & Android Loongbird platforms on Google 3.44.9:
 #   * macOS ARM64 (`macos-latest` / `macos-15`): Dart SDK + FlutterMacOS + universal gen_snapshot_arm64 + analyze_snapshot + patch + 5-run RSA-2048
-#   * macOS x64 (`macos-15-intel` native or Apple Silicon Rosetta 2): Dart SDK + FlutterMacOS + universal gen_snapshot_x64 + patch + 5-run RSA-2048
-#   * macOS Universal (`macos-15-intel`): lipo FlutterMacOS.xcframework (arm64+x86_64) + merged gen_snapshot.zip (gen_snapshot_arm64 + gen_snapshot_x64)
-#   * macOS Android Host Tools (`macos-15-intel`): universal android-{arm64,arm,x64}-release/darwin-x64.zip (gen_snapshot)
-#   * iOS ARM64 (`macos-15-intel` or Apple Silicon): ios-release/artifacts.zip (Flutter.xcframework + universal gen_snapshot_arm64/analyze_snapshot_arm64) + Flutter.framework.dSYM.zip + aot-tools.dill + 2-pass DD link + bidiff
+#   * macOS x64 (`macos-26-intel` native or Apple Silicon Rosetta 2): Dart SDK + FlutterMacOS + universal gen_snapshot_x64 + patch + 5-run RSA-2048
+#   * macOS Universal (`macos-26-intel`): lipo FlutterMacOS.xcframework (arm64+x86_64) + merged gen_snapshot.zip (gen_snapshot_arm64 + gen_snapshot_x64)
+#   * macOS Android Host Tools (`macos-latest` / `macos-15`): universal android-{arm64,arm,x64}-release/darwin-x64.zip (gen_snapshot)
+#   * iOS ARM64 (`macos-latest` / `macos-15` or Intel): ios-release/artifacts.zip (Flutter.xcframework + universal gen_snapshot_arm64/analyze_snapshot_arm64) + Flutter.framework.dSYM.zip + aot-tools.dill + 2-pass DD link + bidiff
 #   * Android 3-ABI (`ubuntu-22.04`, arm64/arm/x64): libflutter.so + flutter.jar + Maven .jar/.pom + Linux gen_snapshot + 3-ABI ELF/ABI/AOT/bidiff verification
 
 permissions:
@@ -32,7 +32,7 @@ on:
         default: 'macos-latest'
       macos_x64_runner:
         type: string
-        default: 'macos-15-intel'
+        default: 'macos-26-intel'
   workflow_dispatch:
     inputs:
       targets:
@@ -60,22 +60,24 @@ on:
         type: string
         default: ''
       macos_runner:
-        description: 'Apple Silicon macOS runner 标签（用于 macos-arm64 原生验证）'
+        description: 'Apple Silicon macOS runner 标签（用于 macos-arm64 / macos-android / ios-arm64）'
         type: choice
         default: macos-latest
         options:
           - macos-latest
+          - macos-26
           - macos-15
-          - macos-15-intel
           - macos-26-intel
+          - macos-15-intel
       macos_x64_runner:
-        description: 'Intel/通用 macOS runner 标签（用于 macos-x64 / macos-universal / macos-android / ios-arm64）'
+        description: 'Intel/通用 macOS runner 标签（用于 macos-x64 / macos-universal）'
         type: choice
-        default: macos-15-intel
+        default: macos-26-intel
         options:
-          - macos-15-intel
           - macos-26-intel
+          - macos-15-intel
           - macos-latest
+          - macos-26
           - macos-15
 
 concurrency:
@@ -171,7 +173,6 @@ jobs:
             --map "engine/src/out/host_release_arm64/zip_archives/flutter_patched_sdk_product.zip=flutter_infra_release/flutter/${ENGINE_REV}/flutter_patched_sdk_product.zip" \
             --map "staged_tmp/artifacts.zip=flutter_infra_release/flutter/${ENGINE_REV}/darwin-x64-release/artifacts.zip" \
             --map "staged_tmp/patch-darwin-arm64.zip=shorebird/${ENGINE_REV}/patch-darwin-arm64.zip" \
-            --map "staged_tmp/engine-symbols-macos-arm64.sbsy.gz=shorebird/${ENGINE_REV}/engine-symbols-macos-arm64.sbsy.gz" \
             --map "staged_tmp/engine-symbols-macos-arm64.sbsy.gz=shorebird/${ENGINE_REV}/engine-symbols-macos-arm64.sbsy.gz"
 
           # Stage local verify directory (includes single-arch framework.zip & gen_snapshot.zip for 5-run arm64 verification)
@@ -191,20 +192,6 @@ jobs:
           cp engine/src/out/host_release_arm64/universal/gen_snapshot_arm64 staged_merge/gen_snapshot_arm64
           chmod +x staged_merge/gen_snapshot_arm64
 
-      - name: Run 4-stage macOS ARM64 pure-engine 5-run RSA-2048 strict hot-update verification
-        if: ${{ inputs.run_verify }}
-        run: |
-          if [ "$(uname -m)" != "arm64" ]; then
-            echo "::warning::Skipping live arm64 execution on $(uname -m) host; run on Apple Silicon runner for 5-run verification."
-            exit 0
-          fi
-          python3 shorebird/ci/loongbird/verify_engine.py \
-            --platform macos \
-            --arch arm64 \
-            --artifacts-dir staged_verify \
-            --flutter-root "$PWD" \
-            --engine-rev "$ENGINE_REV"
-
       - name: Upload GitHub Actions artifacts (release)
         uses: actions/upload-artifact@v4
         with:
@@ -219,15 +206,31 @@ jobs:
           path: staged_merge
           retention-days: 14
 
+      - name: Run 4-stage macOS ARM64 pure-engine 5-run RSA-2048 strict hot-update verification
+        if: ${{ inputs.run_verify }}
+        run: |
+          if [ "$(uname -m)" != "arm64" ]; then
+            echo "::warning::Skipping live arm64 execution on $(uname -m) host; run on Apple Silicon runner for 5-run verification."
+            exit 0
+          fi
+          python3 shorebird/ci/loongbird/verify_engine.py \
+            --platform macos \
+            --arch arm64 \
+            --artifacts-dir staged_verify \
+            --flutter-root "$PWD" \
+            --engine-rev "$ENGINE_REV"
+
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --upload-dir staged_artifacts \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
@@ -236,7 +239,7 @@ jobs:
   # ==========================================================================
   macos-x64:
     if: ${{ inputs.targets == 'all' || inputs.targets == 'macos-x64' }}
-    runs-on: ${{ inputs.macos_x64_runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.macos_x64_runner || 'macos-26-intel' }}
     timeout-minutes: 330
     name: '🍏 macOS x64 Engine Build & 5-Run RSA-2048 Verification'
     steps:
@@ -355,12 +358,14 @@ jobs:
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --upload-dir staged_artifacts \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
@@ -374,7 +379,7 @@ jobs:
       (inputs.targets == 'all' || inputs.targets == 'macos-universal') &&
       (needs.macos-arm64.result == 'success' || needs.macos-arm64.result == 'skipped') &&
       (needs.macos-x64.result == 'success' || needs.macos-x64.result == 'skipped')
-    runs-on: ${{ inputs.macos_x64_runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.macos_x64_runner || 'macos-26-intel' }}
     timeout-minutes: 25
     name: '🧩 macOS Universal Framework & gen_snapshot Merge (arm64 + x86_64)'
     steps:
@@ -393,6 +398,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CURRENT_RUN_ID: ${{ github.run_id }}
+          EXPECTED_BRANCH: ${{ github.ref_name }}
         run: |
           python3 - <<'PY'
           import os, sys, tempfile
@@ -405,10 +411,11 @@ jobs:
           repo = os.environ['GITHUB_REPOSITORY']
           token = os.environ['GITHUB_TOKEN']
           run_id = os.environ.get('CURRENT_RUN_ID') or None
+          expected_branch = os.environ.get('EXPECTED_BRANCH') or None
 
           for arch in ('arm64', 'x64'):
             name = f'loongbird-macos-{arch}-merge-{rev}'
-            art = fetcher._find_artifact(repo, token, name, run_id)
+            art = fetcher._find_artifact(repo, token, name, run_id, expected_branch=expected_branch)
             out_dir = Path(f'merge_in/{arch}').resolve()
             out_dir.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory() as tmp:
@@ -474,36 +481,26 @@ jobs:
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --upload-dir staged_artifacts \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
   # ==========================================================================
   # macOS Android 3-ABI Host gen_snapshot (`android-{arm64,arm,x64}-release/darwin-x64.zip`)
+  # Single job shares one checkout, gclient sync, and sccache across all 3 ABIs.
   # ==========================================================================
   macos-android:
     if: ${{ inputs.targets == 'all' || inputs.targets == 'macos-android' }}
-    runs-on: ${{ inputs.macos_x64_runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
     timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - cpu: arm64
-            out_dir: android_release_arm64
-            archive_subdir: android-arm64-release
-          - cpu: arm
-            out_dir: android_release
-            archive_subdir: android-arm-release
-          - cpu: x64
-            out_dir: android_release_x64
-            archive_subdir: android-x64-release
-    name: '🤖 macOS Android ${{ matrix.cpu }} Host gen_snapshot (universal arm64 + x86_64)'
+    name: '🤖 macOS Android 3-ABI Host gen_snapshot (arm64 + arm + x64, universal)'
     steps:
       - name: Checkout loongbird_flutter
         uses: actions/checkout@v4
@@ -521,60 +518,84 @@ jobs:
       - name: Setup sccache build cache
         uses: ./.github/actions/setup-build-cache
         with:
-          cache-scope: macos-android-${{ matrix.cpu }}-gen-snapshot
-          cache-size: '1500M'
+          cache-scope: macos-android-gen-snapshot
+          cache-size: '2G'
           enable-rust-cache: 'false'
 
-      - name: Build universal macOS host gen_snapshot for Android ${{ matrix.cpu }}
+      - name: Build universal macOS host gen_snapshot for Android arm64, arm & x64
         run: |
-          python3 shorebird/ci/loongbird/run_gn.py -- --android "--android-cpu=${{ matrix.cpu }}" --runtime-mode=release
-          ninja -C "engine/src/out/${{ matrix.out_dir }}" flutter/shell/platform/android:gen_snapshot
-          ZIP_PATH="engine/src/out/${{ matrix.out_dir }}/zip_archives/${{ matrix.archive_subdir }}/darwin-x64.zip"
-          test -f "$ZIP_PATH"
-          mkdir -p verify_gs
-          unzip -q "$ZIP_PATH" -d verify_gs
-          chmod +x verify_gs/gen_snapshot
-          GS_ARCHS="$(lipo -archs verify_gs/gen_snapshot)"
-          echo "[android-${{ matrix.cpu }}] darwin-x64 gen_snapshot archs: $GS_ARCHS"
-          echo "$GS_ARCHS" | grep -q arm64
-          echo "$GS_ARCHS" | grep -q x86_64
-          verify_gs/gen_snapshot --version
+          for spec in \
+            "arm64:android_release_arm64:android-arm64-release" \
+            "arm:android_release:android-arm-release" \
+            "x64:android_release_x64:android-x64-release"
+          do
+            IFS=: read -r CPU OUT_DIR ARCHIVE_SUBDIR <<< "$spec"
+            echo "=== [android-${CPU}] Building macOS universal gen_snapshot ==="
+            python3 shorebird/ci/loongbird/run_gn.py -- --android "--android-cpu=${CPU}" --runtime-mode=release
+            ninja -C "engine/src/out/${OUT_DIR}" flutter/shell/platform/android:gen_snapshot
+            ZIP_PATH="engine/src/out/${OUT_DIR}/zip_archives/${ARCHIVE_SUBDIR}/darwin-x64.zip"
+            test -f "$ZIP_PATH"
+            rm -rf verify_gs && mkdir -p verify_gs
+            unzip -q "$ZIP_PATH" -d verify_gs
+            chmod +x verify_gs/gen_snapshot
+            GS_ARCHS="$(lipo -archs verify_gs/gen_snapshot)"
+            echo "[android-${CPU}] darwin-x64 gen_snapshot archs: $GS_ARCHS"
+            echo "$GS_ARCHS" | grep -q arm64
+            echo "$GS_ARCHS" | grep -q x86_64
+            verify_gs/gen_snapshot --version
+            rm -rf "staged_${CPU}"
+            python3 shorebird/ci/loongbird/upload_artifacts.py \
+              --stage-dir "staged_${CPU}" \
+              --map "${ZIP_PATH}=flutter_infra_release/flutter/${ENGINE_REV}/${ARCHIVE_SUBDIR}/darwin-x64.zip"
+          done
 
       - name: Flush sccache stats
         if: always()
         uses: ./.github/actions/flush-sccache
 
-      - name: Stage macOS Android ${{ matrix.cpu }} gen_snapshot artifact
-        run: |
-          python3 shorebird/ci/loongbird/upload_artifacts.py \
-            --stage-dir staged_artifacts \
-            --map "engine/src/out/${{ matrix.out_dir }}/zip_archives/${{ matrix.archive_subdir }}/darwin-x64.zip=flutter_infra_release/flutter/${ENGINE_REV}/${{ matrix.archive_subdir }}/darwin-x64.zip"
-
-      - name: Upload GitHub Actions artifacts
+      - name: Upload GitHub Actions artifacts (arm64)
         uses: actions/upload-artifact@v4
         with:
-          name: loongbird-macos-android-${{ matrix.cpu }}-${{ env.ENGINE_REV }}
-          path: staged_artifacts
+          name: loongbird-macos-android-arm64-${{ env.ENGINE_REV }}
+          path: staged_arm64
+          retention-days: 14
+
+      - name: Upload GitHub Actions artifacts (arm)
+        uses: actions/upload-artifact@v4
+        with:
+          name: loongbird-macos-android-arm-${{ env.ENGINE_REV }}
+          path: staged_arm
+          retention-days: 14
+
+      - name: Upload GitHub Actions artifacts (x64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: loongbird-macos-android-x64-${{ env.ENGINE_REV }}
+          path: staged_x64
           retention-days: 14
 
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
-          python3 shorebird/ci/loongbird/upload_artifacts.py \
-            --upload-dir staged_artifacts \
-            --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
-            --engine-rev "$ENGINE_REV" \
-            --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
+          for CPU in arm64 arm x64; do
+            python3 shorebird/ci/loongbird/upload_artifacts.py \
+              --upload-dir "staged_${CPU}" \
+              --upload-github-release \
+              --skip-metadata-refresh \
+              --github-repo "$TARGET_REPO" \
+              --engine-rev "$ENGINE_REV" \
+              --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
+          done
 
   # ==========================================================================
   # iOS ARM64 — Build Flutter.xcframework (artifacts.zip) + dSYM + universal snapshots + aot-tools + Verify
   # ==========================================================================
   ios-arm64:
     if: ${{ inputs.targets == 'all' || inputs.targets == 'ios-arm64' }}
-    runs-on: ${{ inputs.macos_x64_runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
     timeout-minutes: 330
     name: '📱 iOS ARM64 Release Engine (artifacts.zip + dSYM) & 2-Pass DD Linker Verification'
     steps:
@@ -684,6 +705,13 @@ jobs:
             --map "staged_tmp/patch-darwin-arm64.zip=shorebird/${ENGINE_REV}/patch-darwin-arm64.zip" \
             --map "staged_tmp/engine-symbols-ios-arm64.sbsy.gz=shorebird/${ENGINE_REV}/engine-symbols-ios-arm64.sbsy.gz"
 
+      - name: Upload GitHub Actions artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: loongbird-ios-arm64-release-${{ env.ENGINE_REV }}
+          path: staged_artifacts
+          retention-days: 14
+
       - name: Run pure-engine iOS ARM64 verification (XCFramework ABI + dSYM + 2-pass DD link + bidiff)
         if: ${{ inputs.run_verify }}
         run: |
@@ -701,22 +729,17 @@ jobs:
             --platform-dill "$PWD/engine/src/out/ios_release/vm_platform_product.dill" \
             --patch-bin "$HOST_PATCH"
 
-      - name: Upload GitHub Actions artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: loongbird-ios-arm64-release-${{ env.ENGINE_REV }}
-          path: staged_artifacts
-          retention-days: 14
-
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --upload-dir staged_artifacts \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
@@ -859,12 +882,14 @@ jobs:
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --upload-dir staged_artifacts \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 

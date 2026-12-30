@@ -102,7 +102,7 @@ on:
       gateway_url:
         description: '自建引擎制品网关地址（仅 upload_to_gateway=true 时使用）'
         type: string
-        default: 'https://api.loongbird.cyjay.fun'
+        default: ''
 
 concurrency:
   group: loongbird-desktop-ci-${{ github.ref }}-${{ inputs.platforms }}
@@ -182,12 +182,14 @@ jobs:
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --upload-dir staged_artifacts \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
@@ -376,12 +378,14 @@ jobs:
         if: ${{ inputs.upload_to_github_release }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python shorebird/ci/loongbird/upload_artifacts.py `
             --upload-dir staged_artifacts `
             --upload-github-release `
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" `
+            --skip-metadata-refresh `
+            --github-repo "$env:TARGET_REPO" `
             --engine-rev "$env:ENGINE_REV" `
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
@@ -522,13 +526,15 @@ jobs:
         if: ${{ inputs.upload_to_github_release }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           foreach ($cpu in @('arm64', 'arm', 'x64')) {
             python shorebird/ci/loongbird/upload_artifacts.py `
               --upload-dir "staged_$cpu" `
               --upload-github-release `
-              --github-repo "${{ inputs.github_release_repo || github.repository }}" `
+              --skip-metadata-refresh `
+              --github-repo "$env:TARGET_REPO" `
               --engine-rev "$env:ENGINE_REV" `
               --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
           }
@@ -575,13 +581,15 @@ jobs:
       - name: Fetch staged Linux x64 artifacts from GitHub Actions
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_HOST_DEBUG: ${{ inputs.build_host_debug }}
+          BUILD_LINUX_ANDROID_GS: ${{ inputs.build_linux_android_gen_snapshot }}
         run: |
           ENGINE_REV="$(tr -d '[:space:]' < bin/internal/engine.version)"
           EXTRA_ARGS=""
-          if [ "${{ inputs.build_host_debug }}" = "true" ]; then
+          if [ "$BUILD_HOST_DEBUG" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --include-host-debug"
           fi
-          if [ "${{ inputs.build_linux_android_gen_snapshot }}" != "true" ]; then
+          if [ "$BUILD_LINUX_ANDROID_GS" != "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --skip-android-gen-snapshot"
           fi
           python3 shorebird/ci/loongbird/fetch_gha_artifacts.py \
@@ -603,10 +611,12 @@ jobs:
           fi
 
       - name: Run 4-stage Linux pure-engine functional verification
+        env:
+          BUILD_LINUX_ANDROID_GS: ${{ inputs.build_linux_android_gen_snapshot }}
         run: |
           ENGINE_REV="$(tr -d '[:space:]' < bin/internal/engine.version)"
           EXTRA_ARGS=""
-          if [ "${{ inputs.build_linux_android_gen_snapshot }}" != "true" ]; then
+          if [ "$BUILD_LINUX_ANDROID_GS" != "true" ]; then
             EXTRA_ARGS="--skip-android-gen-snapshot"
           fi
           python3 shorebird/ci/loongbird/verify_engine.py \
@@ -662,10 +672,11 @@ jobs:
           PYTHONUTF8: '1'
           PYTHONIOENCODING: 'utf-8:replace'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_HOST_DEBUG: ${{ inputs.build_host_debug }}
         run: |
           $engineRev = (Get-Content -Raw bin/internal/engine.version).Trim()
           $extra = @()
-          if ("${{ inputs.build_host_debug }}" -eq "true") {
+          if ($env:BUILD_HOST_DEBUG -eq "true") {
             $extra += "--include-host-debug"
           }
           python shorebird/ci/loongbird/fetch_gha_artifacts.py `
@@ -772,12 +783,14 @@ jobs:
       - name: Publish to GitHub Release
         if: ${{ inputs.upload_to_github_release }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python3 shorebird/ci/loongbird/upload_artifacts.py \
             --upload-dir staged_artifacts \
             --upload-github-release \
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" \
+            --skip-metadata-refresh \
+            --github-repo "$TARGET_REPO" \
             --engine-rev "$ENGINE_REV" \
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
@@ -930,12 +943,14 @@ jobs:
         if: ${{ inputs.upload_to_github_release }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
         run: |
           python shorebird/ci/loongbird/upload_artifacts.py `
             --upload-dir staged_artifacts `
             --upload-github-release `
-            --github-repo "${{ inputs.github_release_repo || github.repository }}" `
+            --skip-metadata-refresh `
+            --github-repo "$env:TARGET_REPO" `
             --engine-rev "$env:ENGINE_REV" `
             --upstream-engine-rev "5a2a6a42cce67f965cf540fcecf616faca624aa1"
 
@@ -1124,10 +1139,11 @@ jobs:
           PYTHONUTF8: '1'
           PYTHONIOENCODING: 'utf-8:replace'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_HOST_DEBUG: ${{ inputs.build_host_debug }}
         run: |
           $engineRev = (Get-Content -Raw bin/internal/engine.version).Trim()
           $extra = @()
-          if ("${{ inputs.build_host_debug }}" -eq "true") {
+          if ($env:BUILD_HOST_DEBUG -eq "true") {
             $extra += "--include-host-debug"
           }
           python shorebird/ci/loongbird/fetch_gha_artifacts.py `

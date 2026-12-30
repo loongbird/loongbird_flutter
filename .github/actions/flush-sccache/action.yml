@@ -13,6 +13,14 @@ runs:
           sccache --stop-server || true
         fi
 
+    - name: Save sccache local disk cache (Unix)
+      if: ${{ runner.os != 'Windows' && env.LOONGBIRD_SCCACHE_SAVE_KEY != '' && env.LOONGBIRD_SCCACHE_CACHE_HIT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/sccache
+        key: ${{ env.LOONGBIRD_SCCACHE_SAVE_KEY }}
+
     - name: Show compiler cache stats (Windows)
       if: ${{ runner.os == 'Windows' }}
       shell: pwsh

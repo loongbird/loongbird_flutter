@@ -13,10 +13,10 @@ This version is the Flutter OpenHarmony platform 1.0.0 Release, based on Flutter
 ## Version Compatibility
 
 | Item | Version | Notes |
-| --- | --- |
+| --- | --- | --- |
 | Flutter SDK | [3.47.9+ohos-1.0.0](https://gitcode.com/CPF-Flutter/flutter_flutter/tree/3.47.9+ohos-1.0.0) | The version number uses the `+ohos` build metadata format |
-| DevEco Studio | DevEco Studio 26.0.0 Beta2 | Development tool (IDE), [Download](https://developer.huawei.com/consumer/en/download/deveco-studio) |
-| Command Line Tools | Command Line Tools 26.0.0 Beta2 | Development toolset, [Download](https://developer.huawei.com/consumer/en/download/command-line-tools-for-hmos) |
+| DevEco Studio | DevEco Studio 26.0.0 Release or later | Development tool (IDE), [Download](https://developer.huawei.com/consumer/en/download/deveco-studio) |
+| Command Line Tools | Command Line Tools 26.0.0 Release or later | Development toolset, [Download](https://developer.huawei.com/consumer/en/download/command-line-tools-for-hmos) |
 | Minimum Engine Build SDK | 26.0.0 | Set the `DEVECO_SDK_HOME` environment variable to point to the SDK path |
 | Minimum App Compile SDK | 26.0.0 | Configure in [build-profile.json5](https://developer.huawei.com/consumer/en/doc/doccenter-deveco-studio/ide-hvigor-build-profile-app#section45865492619): "compileSdkVersion": "26.0.0" |
 | Minimum App Runtime SDK | 26.0.0 | Configure in [build-profile.json5](https://developer.huawei.com/consumer/en/doc/doccenter-deveco-studio/ide-hvigor-build-profile-app#section45865492619): "compatibleSdkVersion": "26.0.0" |

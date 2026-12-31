@@ -111,6 +111,29 @@ open class BaseFlutterTask : DefaultTask() {
     @Input
     var performanceMeasurementFile: String? = null
 
+    // Shorebird-specific: path for the Shorebird build trace. Prefixed so
+    // it stands out as fork-only surface in this otherwise upstream file.
+    @Optional
+    @Input
+    var shorebirdTraceFile: String? = null
+
+    // Shorebird-specific: passed to flutter assemble as a define.
+    @Optional
+    @Input
+    var shorebirdPublicKey: String? = null
+
+    // Shorebird-specific: an add-to-app module's release version, passed to
+    // flutter assemble as a define.
+    @Optional
+    @Input
+    var shorebirdReleaseVersion: String? = null
+
+    // Shorebird-specific: the app ID of an add-to-app module's Shorebird
+    // flavor, passed to flutter assemble as a define.
+    @Optional
+    @Input
+    var shorebirdAppId: String? = null
+
     @Optional
     @Input
     var deferredComponents: Boolean? = null

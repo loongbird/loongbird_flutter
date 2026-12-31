@@ -58,6 +58,16 @@ dependencies:
   pubspec_parse: 1.5.0
 
   graphs: 2.3.2
+
+  # Shorebird-specific: shared build-trace library. Pinned to a specific
+  # commit of the shorebird monorepo. Roll this ref together with any
+  # change to the shared library. Subdir path points at the package
+  # within the monorepo.
+  shorebird_build_trace:
+    git:
+      url: https://github.com/loongbird/loongbird.git
+      ref: 04a047843d5eef106fd3a3e77b5b5300cc10c7b8
+      path: packages/shorebird_build_trace
   hooks_runner: 1.5.0
   hooks: 2.0.2
   code_assets: 1.2.1
@@ -128,7 +138,7 @@ dartdoc:
   # Exclude this package from the hosted API docs.
   nodoc: true
 
-# PUBSPEC CHECKSUM: rgk7nj
+# PUBSPEC CHECKSUM: btevn6
 
 dependency_overrides:
   code_assets:

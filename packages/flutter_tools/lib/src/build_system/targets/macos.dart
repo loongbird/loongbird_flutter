@@ -15,6 +15,7 @@ import '../../devfs.dart';
 import '../../globals.dart' as globals show xcode;
 import '../../isolated/native_assets/dart_hook_result.dart';
 import '../../project.dart';
+import '../../shorebird/shorebird_defines.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart';
@@ -327,6 +328,7 @@ class CompileMacOSFramework extends Target {
           dartObfuscation: dartObfuscation,
           extraGenSnapshotOptions: extraGenSnapshotOptions,
           quiet: quiet,
+          ddMaxBytes: int.tryParse(environment.defines[kShorebirdDdMaxBytes] ?? '') ?? 0,
         ),
       );
     }
@@ -352,6 +354,12 @@ class CompileMacOSFramework extends Target {
       inputDir: buildOutputPath,
       // Don't fail if the dSYM wasn't created (i.e. during a debug build).
       skipMissingInputs: true,
+    );
+
+    await LinkSupplement.create(
+      environment,
+      inputBuildDir: buildOutputPath,
+      outputBuildDir: getMacOSBuildDirectory(),
     );
   }
 

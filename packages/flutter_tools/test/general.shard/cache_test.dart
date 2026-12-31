@@ -1525,7 +1525,7 @@ void main() {
     expect(messages, <String>['Engine Information']);
 
     expect(downloads, <String>[
-      'https://storage.googleapis.com/flutter_infra_release/flutter/hijklmnop/engine_stamp.json',
+      'https://api.loongbird.cyjay.fun/flutter_infra_release/flutter/hijklmnop/engine_stamp.json',
     ]);
     expect(locations, <String>['/bin/cache']);
     // file copy is done by the real uploader; not the fake.

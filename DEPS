@@ -18,7 +18,7 @@ vars = {
   'dart_ai_rev': '9c96bfe5f091c9451eff5b59c9bffeb2e806b875',
   'skia_revision': '8df24be66531469e576a806749a0202ae26b8d08',
   # Loongbird dart-sdk and updater forks (Shorebird-compatible Dart 3.13.7).
-  "dart_sdk_revision": "6f24a203565a08ce2a033b03b9d6656a9bc634d7",
+  "dart_sdk_revision": "6e7088b5e3b3dfd6c679472d466d2e29fbf6d216",
   "dart_sdk_git": "https://github.com/loongbird/loongbird_dart_sdk.git",
   "updater_git": "https://github.com/loongbird/loongbird_updater.git",
   # Based on e223ff5 (Engine HTTP/BoringSSL callbacks + asset patching) + OHOS + crash reporting.

@@ -1,0 +1,689 @@
+name: Loongbird 发布引擎产物到 GitHub Release
+
+# Self-contained release publisher (zero gateway dependency):
+#   1. Aggregates the latest non-expired GitHub Actions Artifacts (scoped to the
+#      current branch by default) for `ENGINE_REV`, honoring already-uploaded
+#      GitHub Release assets (e.g. from local Apple Silicon builds) via an
+#      explicit per-flavor allowlist and verifying universal archives in place.
+#   2. Verifies every published artifact via HTTP HEAD against GitHub Releases
+#      and the configured proxy prefix (default: https://v6.gh-proxy.org) without
+#      contacting any external Loongbird gateway.
+#   3. Optionally merges the new engine entry into `loongbird/loongbird`'s
+#      `bin/internal/engine_artifacts.json` (and optionally updates
+#      `flutter.version` / `flutter.ohos.version`) via `LOONGBIRD_GITHUB_TOKEN`
+#      as a Pull Request or direct push.
+
+permissions:
+  contents: write
+  actions: write
+
+on:
+  workflow_call:
+    inputs:
+      flavor:
+        type: string
+        default: auto
+      engine_rev:
+        type: string
+        default: ''
+      upstream_engine_rev:
+        type: string
+        default: '89c39edfdfae2949f6806e4a315c0c08522238b7'
+      github_release_repo:
+        type: string
+        default: ''
+      strict:
+        type: boolean
+        default: false
+      allow_any_branch:
+        type: boolean
+        default: false
+      sync_to_loongbird:
+        type: boolean
+        default: true
+      loongbird_repo:
+        type: string
+        default: 'loongbird/loongbird'
+      loongbird_branch:
+        type: string
+        default: 'main'
+      sync_mode:
+        type: string
+        default: 'pr'
+      update_flutter_version:
+        type: boolean
+        default: false
+      verify_proxy_url:
+        type: string
+        default: 'https://v6.gh-proxy.org'
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: '要发布的引擎分支产物集（auto 按当前分支/DEPS 自动识别 google 或 ohos）'
+        type: choice
+        default: auto
+        options:
+          - auto
+          - google
+          - ohos
+      engine_rev:
+        description: '40 位引擎修订号（留空则自动读取 bin/internal/engine.version）'
+        type: string
+        default: ''
+      upstream_engine_rev:
+        description: '上游官方 Flutter 引擎修订号（未自建的 host_debug 走网关 302 回源时使用）'
+        type: string
+        default: '89c39edfdfae2949f6806e4a315c0c08522238b7'
+      github_release_repo:
+        description: 'Release 目标仓库（留空则使用当前仓库；跨仓需配置 LOONGBIRD_GITHUB_TOKEN）'
+        type: string
+        default: ''
+      strict:
+        description: '严格模式：任一预期产物既不在 GHA Artifacts 也不在目标 GitHub Release 中时报错终止（且校验 universal 包架构）'
+        type: boolean
+        default: false
+      allow_any_branch:
+        description: '允许回退检索其他分支上的未过期 GHA 产物（默认仅检索当前分支）'
+        type: boolean
+        default: false
+      sync_to_loongbird:
+        description: '通过 LOONGBIRD_GITHUB_TOKEN 自动同步更新 loongbird 仓库的 engine_artifacts.json'
+        type: boolean
+        default: true
+      loongbird_repo:
+        description: '目标 loongbird CLI 仓库（owner/name）'
+        type: string
+        default: 'loongbird/loongbird'
+      loongbird_branch:
+        description: '目标 loongbird 分支名'
+        type: string
+        default: 'main'
+      sync_mode:
+        description: '更新 loongbird 仓库的方式（pr：自动提 PR；push：直接推送分支）'
+        type: choice
+        default: pr
+        options:
+          - pr
+          - push
+      update_flutter_version:
+        description: '同步更新 loongbird 的 bin/internal/flutter(.ohos).version 为当前提交 SHA'
+        type: boolean
+        default: false
+      verify_proxy_url:
+        description: '发布后直接校验的下载加速前缀（留空或填 direct 仅校验 GitHub 直链，不访问网关）'
+        type: string
+        default: 'https://v6.gh-proxy.org'
+
+jobs:
+  publish-release:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    name: '🚀 Publish Release, Sync Manifest & Verify URLs'
+    steps:
+      - name: Checkout loongbird_flutter
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Resolve ENGINE_REV & flavor
+        env:
+          INPUT_ENGINE_REV: ${{ inputs.engine_rev }}
+          INPUT_FLAVOR: ${{ inputs.flavor }}
+          INPUT_UPDATE_FLUTTER_VERSION: ${{ inputs.update_flutter_version }}
+          INPUT_TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          FILE_REV="$(tr -d '[:space:]' < bin/internal/engine.version)"
+          REV="${INPUT_ENGINE_REV:-$FILE_REV}"
+          if ! [[ "$REV" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid engine_rev '$REV' (expected 40 lowercase hex chars)."
+            exit 1
+          fi
+          if ! [[ "$INPUT_TARGET_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::Invalid github_release_repo '$INPUT_TARGET_REPO'."
+            exit 1
+          fi
+
+          BRANCH_IS_OHOS=0
+          if [[ "$REF_NAME" == *ohos* ]] || [ -f DEPS_ohos ]; then
+            BRANCH_IS_OHOS=1
+          fi
+
+          FLAVOR="$INPUT_FLAVOR"
+          if [ "$FLAVOR" = "auto" ]; then
+            if [ "$BRANCH_IS_OHOS" = "1" ]; then
+              FLAVOR="ohos"
+            else
+              FLAVOR="google"
+            fi
+          fi
+          if [ "$FLAVOR" != "google" ] && [ "$FLAVOR" != "ohos" ]; then
+            echo "::error::Invalid flavor '$FLAVOR' (expected google or ohos)."
+            exit 1
+          fi
+          if [ "$FLAVOR" = "ohos" ] && [ ! -f DEPS_ohos ]; then
+            echo "::error::flavor=ohos requested on branch without DEPS_ohos ($REF_NAME)."
+            exit 1
+          fi
+          if [ "$FLAVOR" = "google" ] && [ -f DEPS_ohos ]; then
+            echo "::error::flavor=google requested on OHOS branch ($REF_NAME has DEPS_ohos)."
+            exit 1
+          fi
+          if [ "$INPUT_UPDATE_FLUTTER_VERSION" = "true" ] && [ "$REV" != "$FILE_REV" ]; then
+            echo "::error::update_flutter_version=true requires engine_rev ($REV) == bin/internal/engine.version ($FILE_REV)."
+            exit 1
+          fi
+
+          echo "ENGINE_REV=$REV" >> "$GITHUB_ENV"
+          echo "ENGINE_FLAVOR=$FLAVOR" >> "$GITHUB_ENV"
+          echo "Publishing flavor=$FLAVOR engine_rev=$REV ref=$REF_NAME sha=$COMMIT_SHA target_repo=$INPUT_TARGET_REPO"
+
+      - name: Download latest GHA artifacts & publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ (inputs.github_release_repo && inputs.github_release_repo != github.repository && secrets.LOONGBIRD_GITHUB_TOKEN) || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ inputs.github_release_repo || github.repository }}
+          UPSTREAM_REV: ${{ inputs.upstream_engine_rev }}
+          STRICT_MODE: ${{ inputs.strict }}
+          ALLOW_ANY_BRANCH: ${{ inputs.allow_any_branch }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os, struct, subprocess, sys, tempfile, zipfile
+          from pathlib import Path
+
+          sys.path.insert(0, str(Path('shorebird/ci/loongbird').resolve()))
+          import fetch_gha_artifacts as fetcher
+          import upload_artifacts as uploader
+
+          rev = os.environ['ENGINE_REV'].strip()
+          flavor = os.environ['ENGINE_FLAVOR'].strip()
+          src_repo = os.environ['GITHUB_REPOSITORY']
+          dst_repo = os.environ['TARGET_REPO'].strip()
+          token = os.environ['GITHUB_TOKEN']
+          strict = os.environ.get('STRICT_MODE', 'false').lower() == 'true'
+          allow_any_branch = os.environ.get('ALLOW_ANY_BRANCH', 'false').lower() == 'true'
+          expected_branch = None if allow_any_branch else os.environ.get('REF_NAME', '').strip() or None
+          tag = f'engine-{rev}'
+
+          if dst_repo.lower() != src_repo.lower() and os.environ.get('GH_TOKEN', '') == token:
+            print(
+                f'[publish] WARN target repo {dst_repo} differs from {src_repo}; '
+                'configure LOONGBIRD_GITHUB_TOKEN for cross-repo Release access.',
+                flush=True,
+            )
+
+          def check_macho_fat_universal(data: bytes, label: str) -> None:
+            """Pure-Python Mach-O universal (arm64 + x86_64) check (works on Linux runners)."""
+            if len(data) < 8:
+              raise SystemExit(f'{label}: binary too small ({len(data)} bytes)')
+            magic_be = struct.unpack_from('>I', data, 0)[0]
+            magic_le = struct.unpack_from('<I', data, 0)[0]
+            if magic_be in (0xCAFEBABE, 0xCAFEBABF):
+              endian = '>'
+            elif magic_le in (0xCAFEBABE, 0xCAFEBABF):
+              endian = '<'
+            else:
+              raise SystemExit(f'{label}: not a universal Mach-O fat binary (magic=0x{magic_be:08x})')
+            nfat = struct.unpack_from(f'{endian}I', data, 4)[0]
+            entry_size = 32 if (magic_be == 0xCAFEBABF or magic_le == 0xCAFEBABF) else 20
+            cputypes = set()
+            for i in range(nfat):
+              off = 8 + i * entry_size
+              if off + 4 > len(data):
+                break
+              cputypes.add(struct.unpack_from(f'{endian}I', data, off)[0])
+            # CPU_TYPE_X86_64 = 0x01000007, CPU_TYPE_ARM64 = 0x0100000C
+            if not {0x01000007, 0x0100000C}.issubset(cputypes):
+              raise SystemExit(
+                  f'{label}: missing arm64/x86_64 slices (found cputypes={[hex(c) for c in sorted(cputypes)]})'
+              )
+
+          def verify_google_universal(gs_zip: Path | None, fw_zip: Path | None) -> None:
+            if gs_zip and gs_zip.is_file():
+              with zipfile.ZipFile(gs_zip, 'r') as zf:
+                names = set(zf.namelist())
+              if not {'gen_snapshot_arm64', 'gen_snapshot_x64'}.issubset(names):
+                raise SystemExit(f'darwin-x64-release/gen_snapshot.zip is not universal (entries={sorted(names)})')
+            if fw_zip and fw_zip.is_file():
+              with zipfile.ZipFile(fw_zip, 'r') as zf:
+                if not any('macos-arm64_x86_64/' in n for n in zf.namelist()):
+                  raise SystemExit('darwin-x64-release/framework.zip is missing universal macos-arm64_x86_64 slice')
+
+          def verify_ohos_universal(darwin_x64_zip: Path) -> None:
+            with zipfile.ZipFile(darwin_x64_zip, 'r') as zf:
+              names = set(zf.namelist())
+              for bin_name in ('gen_snapshot', 'analyze_snapshot'):
+                if bin_name not in names:
+                  raise SystemExit(f'ohos-arm64-release/darwin-x64.zip missing {bin_name}')
+                check_macho_fat_universal(zf.read(bin_name), f'ohos-arm64-release/darwin-x64.zip:{bin_name}')
+
+          def download_release_asset(flat_name: str, dest: Path) -> None:
+            res = subprocess.run(
+                ['gh', 'release', 'download', tag, '--repo', dst_repo, '--pattern', flat_name, '--output', str(dest), '--clobber'],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode != 0:
+              raise SystemExit(f'Failed to download Release asset {flat_name} for verification: {(res.stderr or res.stdout).strip()}')
+
+          # Query existing assets on the target Release; only treat "not found" as empty.
+          existing_release_assets: set[str] = set()
+          rel_res = subprocess.run(
+              ['gh', 'release', 'view', tag, '--repo', dst_repo, '--json', 'assets'],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          if rel_res.returncode == 0 and rel_res.stdout.strip():
+            rel_data = json.loads(rel_res.stdout)
+            existing_release_assets = {
+                a['name'] for a in rel_data.get('assets', []) if a.get('name')
+            }
+            print(
+                f'[publish] Found {len(existing_release_assets)} existing asset(s) on {dst_repo}@{tag}',
+                flush=True,
+            )
+          else:
+            err_msg = (rel_res.stderr or rel_res.stdout).strip()
+            if 'release not found' in err_msg.lower() or 'http 404' in err_msg.lower():
+              print(f'[publish] Release {dst_repo}@{tag} does not exist yet.', flush=True)
+            else:
+              raise SystemExit(f'Failed to inspect Release {dst_repo}@{tag}: {err_msg}')
+
+          def build_shard_map() -> dict[str, list[str]]:
+            if flavor == 'ohos':
+              return {
+                  f'loongbird-ohos-arm64-release-linux-x64-{rev}': [
+                      f'flutter_infra_release/flutter/{rev}/ohos-arm64-release/ohos-arm64-release-libflutter.zip',
+                      f'flutter_infra_release/flutter/{rev}/flutter_patched_sdk_product.zip',
+                      f'flutter_infra_release/flutter/{rev}/ohos-arm64-release/linux-x64.zip',
+                      f'shorebird/{rev}/aot-tools.dill',
+                      f'shorebird/{rev}/patch-linux-x64.zip',
+                      f'shorebird/{rev}/engine-symbols-ohos-arm64.sbsy.gz',
+                  ],
+                  f'loongbird-ohos-arm64-tools-darwin-arm64-{rev}': [
+                      f'flutter_infra_release/flutter/{rev}/ohos-arm64-release/darwin-arm64.zip',
+                      f'shorebird/{rev}/aot-tools.dill',
+                      f'shorebird/{rev}/patch-darwin-arm64.zip',
+                  ],
+                  f'loongbird-ohos-arm64-tools-darwin-x64-{rev}': [
+                      f'flutter_infra_release/flutter/{rev}/ohos-arm64-release/darwin-x64.zip',
+                      f'shorebird/{rev}/aot-tools.dill',
+                      f'shorebird/{rev}/patch-darwin-x64.zip',
+                  ],
+                  f'loongbird-ohos-arm64-tools-darwin-universal-{rev}': [
+                      f'flutter_infra_release/flutter/{rev}/ohos-arm64-release/darwin-x64.zip',
+                  ],
+                  f'loongbird-ohos-arm64-tools-windows-x64-{rev}': [
+                      f'flutter_infra_release/flutter/{rev}/ohos-arm64-release/windows-x64.zip',
+                      f'shorebird/{rev}/aot-tools.dill',
+                      f'shorebird/{rev}/patch-windows-x64.zip',
+                  ],
+              }
+            return {
+                f'loongbird-linux-host-release-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/dart-sdk-linux-x64.zip',
+                    f'flutter_infra_release/flutter/{rev}/flutter_patched_sdk_product.zip',
+                    f'flutter_infra_release/flutter/{rev}/linux-x64-release/linux-x64-flutter-gtk.zip',
+                    f'shorebird/{rev}/patch-linux-x64.zip',
+                    f'shorebird/{rev}/engine-symbols-linux-x64.sbsy.gz',
+                ],
+                f'loongbird-linux-arm64-host-release-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/dart-sdk-linux-arm64.zip',
+                    f'flutter_infra_release/flutter/{rev}/flutter_patched_sdk_product.zip',
+                    f'flutter_infra_release/flutter/{rev}/linux-arm64-release/linux-arm64-flutter-gtk.zip',
+                    f'shorebird/{rev}/patch-linux-arm64.zip',
+                    f'shorebird/{rev}/engine-symbols-linux-arm64.sbsy.gz',
+                ],
+                f'loongbird-windows-host-release-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/dart-sdk-windows-x64.zip',
+                    f'flutter_infra_release/flutter/{rev}/flutter_patched_sdk_product.zip',
+                    f'flutter_infra_release/flutter/{rev}/windows-x64-release/windows-x64-flutter.zip',
+                    f'shorebird/{rev}/patch-windows-x64.zip',
+                    f'shorebird/{rev}/engine-symbols-windows-x64.sbsy.gz',
+                ],
+                f'loongbird-windows-android-arm64-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-arm64-release/windows-x64.zip',
+                ],
+                f'loongbird-windows-android-arm-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-arm-release/windows-x64.zip',
+                ],
+                f'loongbird-windows-android-x64-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-x64-release/windows-x64.zip',
+                ],
+                f'loongbird-windows-arm64-host-release-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/dart-sdk-windows-arm64.zip',
+                    f'flutter_infra_release/flutter/{rev}/flutter_patched_sdk_product.zip',
+                    f'flutter_infra_release/flutter/{rev}/windows-arm64-release/windows-arm64-flutter.zip',
+                    f'shorebird/{rev}/patch-windows-arm64.zip',
+                    f'shorebird/{rev}/engine-symbols-windows-arm64.sbsy.gz',
+                ],
+                f'loongbird-macos-arm64-release-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/dart-sdk-darwin-arm64.zip',
+                    f'flutter_infra_release/flutter/{rev}/flutter_patched_sdk_product.zip',
+                    f'flutter_infra_release/flutter/{rev}/darwin-x64-release/artifacts.zip',
+                    f'shorebird/{rev}/patch-darwin-arm64.zip',
+                    f'shorebird/{rev}/engine-symbols-macos-arm64.sbsy.gz',
+                ],
+                f'loongbird-macos-x64-release-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/dart-sdk-darwin-x64.zip',
+                    f'flutter_infra_release/flutter/{rev}/flutter_patched_sdk_product.zip',
+                    f'shorebird/{rev}/patch-darwin-x64.zip',
+                    f'shorebird/{rev}/engine-symbols-macos-x64.sbsy.gz',
+                ],
+                f'loongbird-macos-universal-release-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/darwin-x64-release/framework.zip',
+                    f'flutter_infra_release/flutter/{rev}/darwin-x64-release/gen_snapshot.zip',
+                ],
+                f'loongbird-macos-android-arm64-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-arm64-release/darwin-x64.zip',
+                ],
+                f'loongbird-macos-android-arm-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-arm-release/darwin-x64.zip',
+                ],
+                f'loongbird-macos-android-x64-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-x64-release/darwin-x64.zip',
+                ],
+                f'loongbird-ios-arm64-release-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/ios-release/artifacts.zip',
+                    f'flutter_infra_release/flutter/{rev}/ios-release/Flutter.framework.dSYM.zip',
+                    f'flutter_infra_release/flutter/{rev}/ios-release/ios-release-bundle.zip',
+                    f'shorebird/{rev}/aot-tools.dill',
+                    f'shorebird/{rev}/patch-darwin-arm64.zip',
+                    f'shorebird/{rev}/engine-symbols-ios-arm64.sbsy.gz',
+                ],
+                f'loongbird-android-engine-arm64-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-arm64-release/libflutter.zip',
+                    f'flutter_infra_release/flutter/{rev}/android-arm64-release/artifacts.zip',
+                    f'flutter_infra_release/flutter/{rev}/android-arm64-release/linux-x64.zip',
+                    f'download.flutter.io/io/flutter/arm64_v8a_release/1.0.0-{rev}/arm64_v8a_release-1.0.0-{rev}.jar',
+                    f'download.flutter.io/io/flutter/arm64_v8a_release/1.0.0-{rev}/arm64_v8a_release-1.0.0-{rev}.pom',
+                    f'download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-{rev}/flutter_embedding_release-1.0.0-{rev}.jar',
+                    f'download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-{rev}/flutter_embedding_release-1.0.0-{rev}.pom',
+                    f'shorebird/{rev}/engine-symbols-android-arm64.sbsy.gz',
+                ],
+                f'loongbird-android-engine-arm-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-arm-release/libflutter.zip',
+                    f'flutter_infra_release/flutter/{rev}/android-arm-release/artifacts.zip',
+                    f'flutter_infra_release/flutter/{rev}/android-arm-release/linux-x64.zip',
+                    f'download.flutter.io/io/flutter/armeabi_v7a_release/1.0.0-{rev}/armeabi_v7a_release-1.0.0-{rev}.jar',
+                    f'download.flutter.io/io/flutter/armeabi_v7a_release/1.0.0-{rev}/armeabi_v7a_release-1.0.0-{rev}.pom',
+                    f'shorebird/{rev}/engine-symbols-android-arm.sbsy.gz',
+                ],
+                f'loongbird-android-engine-x64-{rev}': [
+                    f'flutter_infra_release/flutter/{rev}/android-x64-release/libflutter.zip',
+                    f'flutter_infra_release/flutter/{rev}/android-x64-release/artifacts.zip',
+                    f'flutter_infra_release/flutter/{rev}/android-x64-release/linux-x64.zip',
+                    f'download.flutter.io/io/flutter/x86_64_release/1.0.0-{rev}/x86_64_release-1.0.0-{rev}.jar',
+                    f'download.flutter.io/io/flutter/x86_64_release/1.0.0-{rev}/x86_64_release-1.0.0-{rev}.pom',
+                    f'shorebird/{rev}/engine-symbols-android-x64.sbsy.gz',
+                ],
+            }
+
+          shard_map = build_shard_map()
+          # Keep universal shards AFTER single-arch macOS shards so universal archives win.
+          artifact_names = list(shard_map.keys())
+          allowed_rel_paths = {p for paths in shard_map.values() for p in paths}
+          flat_to_rel = {uploader.flatten_rel_path(p): p for p in allowed_rel_paths}
+
+          staged_dir = Path('staged_release_all').resolve()
+          staged_dir.mkdir(parents=True, exist_ok=True)
+          fetched_shards: set[str] = set()
+          fetched = 0
+          satisfied_by_release = 0
+          missing = []
+          ohos_universal_name = f'loongbird-ohos-arm64-tools-darwin-universal-{rev}'
+          ohos_x64_name = f'loongbird-ohos-arm64-tools-darwin-x64-{rev}'
+          ohos_x64_rel = f'flutter_infra_release/flutter/{rev}/ohos-arm64-release/darwin-x64.zip'
+
+          with tempfile.TemporaryDirectory(prefix='lb_pub_gha_') as tmp:
+            tmp_dir = Path(tmp)
+            for name in artifact_names:
+              try:
+                art = fetcher._find_artifact(src_repo, token, name, None, expected_branch=expected_branch)
+              except RuntimeError as e:
+                expected = shard_map[name]
+                if expected and all(uploader.flatten_rel_path(r) in existing_release_assets for r in expected):
+                  print(
+                      f'[publish] RELEASE_EXISTS: {name} '
+                      f'({len(expected)} asset(s) already on {dst_repo}@{tag})',
+                      flush=True,
+                  )
+                  satisfied_by_release += 1
+                  continue
+                print(f'[publish] MISSING: {name} ({e})', flush=True)
+                missing.append(name)
+                continue
+              head_sha = (art.get('workflow_run') or {}).get('head_sha', 'unknown')
+              head_branch = (art.get('workflow_run') or {}).get('head_branch', 'unknown')
+              size_mib = art['size_in_bytes'] / (1024 * 1024)
+              print(f'[publish] FETCH {name} ({size_mib:.2f} MiB, {head_branch}@{head_sha[:10]})...', flush=True)
+              outer_zip = tmp_dir / f'{name}.zip'
+              fetcher._download_zip(art['archive_download_url'], token, outer_zip)
+              count = fetcher._extract_merge(outer_zip, staged_dir)
+              outer_zip.unlink(missing_ok=True)
+              print(f'[publish]   merged {count} file(s)', flush=True)
+              fetched_shards.add(name)
+              fetched += 1
+
+            # Prevent an older single-arch OHOS darwin-x64 GHA artifact from overwriting
+            # a pre-uploaded universal darwin-x64.zip on the Release.
+            if flavor == 'ohos' and ohos_x64_name in fetched_shards and ohos_universal_name not in fetched_shards:
+              staged_ohos_x64 = staged_dir / ohos_x64_rel
+              if staged_ohos_x64.is_file():
+                if uploader.flatten_rel_path(ohos_x64_rel) in existing_release_assets:
+                  print(
+                      '[publish] GUARD: dropping single-arch darwin-x64.zip from GHA fetch to avoid '
+                      'overwriting pre-uploaded universal Release asset.',
+                      flush=True,
+                  )
+                  staged_ohos_x64.unlink()
+                elif strict:
+                  raise SystemExit(
+                      'OHOS single-arch darwin-x64 artifact fetched without darwin-universal in strict mode.'
+                  )
+
+            if strict and missing:
+              raise SystemExit(f'Missing expected artifacts in strict mode: {missing}')
+            if fetched == 0 and satisfied_by_release == 0:
+              raise SystemExit(f'No GHA artifacts or pre-uploaded Release assets found for engine revision {rev}')
+
+            staged_rel_paths = {
+                p.relative_to(staged_dir).as_posix()
+                for p in staged_dir.rglob('*')
+                if p.is_file()
+            }
+            # Only carry over Release assets that belong to this flavor's explicit allowlist.
+            existing_rel_paths = {
+                flat_to_rel[name]
+                for name in existing_release_assets
+                if name in flat_to_rel
+            }
+            ignored_extra = sorted(
+                name for name in existing_release_assets if name not in flat_to_rel
+            )
+            if ignored_extra:
+              print(
+                  f'[publish] WARN ignoring {len(ignored_extra)} non-allowlisted Release asset(s): '
+                  f'{ignored_extra[:5]}{"..." if len(ignored_extra) > 5 else ""}',
+                  flush=True,
+              )
+            available_rel_paths = staged_rel_paths | existing_rel_paths
+
+            if strict:
+              missing_rel = sorted(allowed_rel_paths - available_rel_paths)
+              if missing_rel:
+                raise SystemExit(f'Missing required {flavor} artifact path(s) in strict mode: {missing_rel}')
+
+            # Validate universal archives whether staged from GHA or pre-uploaded to the Release.
+            if flavor == 'google':
+              gs_rel = f'flutter_infra_release/flutter/{rev}/darwin-x64-release/gen_snapshot.zip'
+              fw_rel = f'flutter_infra_release/flutter/{rev}/darwin-x64-release/framework.zip'
+              gs_zip = staged_dir / gs_rel
+              fw_zip = staged_dir / fw_rel
+              if not gs_zip.is_file() and gs_rel in existing_rel_paths and strict:
+                gs_zip = tmp_dir / 'release_gen_snapshot.zip'
+                download_release_asset(uploader.flatten_rel_path(gs_rel), gs_zip)
+              if not fw_zip.is_file() and fw_rel in existing_rel_paths and strict:
+                fw_zip = tmp_dir / 'release_framework.zip'
+                download_release_asset(uploader.flatten_rel_path(fw_rel), fw_zip)
+              verify_google_universal(gs_zip if gs_zip.is_file() else None, fw_zip if fw_zip.is_file() else None)
+            elif flavor == 'ohos':
+              ohos_zip = staged_dir / ohos_x64_rel
+              if not ohos_zip.is_file() and ohos_x64_rel in existing_rel_paths and strict:
+                ohos_zip = tmp_dir / 'release_ohos_darwin_x64.zip'
+                download_release_asset(uploader.flatten_rel_path(ohos_x64_rel), ohos_zip)
+              if ohos_zip.is_file():
+                verify_ohos_universal(ohos_zip)
+
+          snippet_path = Path('engine_artifacts_snippet.json').resolve()
+          upstream_rev = os.environ.get('UPSTREAM_REV', '').strip()
+          flutter_sha = os.environ.get('GITHUB_SHA', '').strip()
+          merged_artifacts = sorted(available_rel_paths & allowed_rel_paths)
+
+          if staged_rel_paths:
+            rc = uploader.upload_staged_dir_to_github_release(
+                staged_dir,
+                dst_repo,
+                rev,
+                tag_prefix='engine-',
+                upstream_engine_rev=upstream_rev,
+                manifest_snippet_out=snippet_path,
+                flutter_revisions=[flutter_sha],
+                skip_metadata_refresh=True,
+            )
+            if rc != 0:
+              raise SystemExit(rc)
+          else:
+            rc = 0
+
+          snippet = {
+              'schema_version': 1,
+              'engines': {
+                  rev: {
+                      'upstream_engine_revision': upstream_rev or rev,
+                      'github_repo': dst_repo,
+                      'release_tag': tag,
+                      'artifacts': merged_artifacts,
+                      **({'flutter_revisions': [flutter_sha]} if flutter_sha else {}),
+                  },
+              },
+          }
+          snippet_path.write_text(json.dumps(snippet, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+          uploader.refresh_github_release_metadata(
+              dst_repo,
+              tag,
+              rev,
+              upstream_engine_rev=upstream_rev,
+              asset_count=len(merged_artifacts),
+          )
+
+          if rc == 0 and snippet_path.is_file():
+            summary_file = os.environ.get('GITHUB_STEP_SUMMARY')
+            if summary_file:
+              with open(summary_file, 'a', encoding='utf-8') as sf:
+                sf.write(f'### `loongbird/bin/internal/engine_artifacts.json` snippet (`{rev}`)\n\n')
+                sf.write('```json\n')
+                sf.write(snippet_path.read_text(encoding='utf-8'))
+                sf.write('```\n')
+          raise SystemExit(rc)
+          PY
+
+      - name: Verify published GitHub Release & proxy URLs (zero gateway dependency)
+        env:
+          VERIFY_PROXY_URL: ${{ inputs.verify_proxy_url }}
+        run: |
+          python3 shorebird/ci/loongbird/sync_loongbird_manifest.py verify \
+            --snippet engine_artifacts_snippet.json \
+            --proxy-url "$VERIFY_PROXY_URL"
+
+      - name: Sync engine_artifacts.json to loongbird repository
+        if: ${{ inputs.sync_to_loongbird }}
+        env:
+          GH_TOKEN: ${{ secrets.LOONGBIRD_GITHUB_TOKEN }}
+          LOONGBIRD_REPO: ${{ inputs.loongbird_repo }}
+          LOONGBIRD_BRANCH: ${{ inputs.loongbird_branch }}
+          SYNC_MODE: ${{ inputs.sync_mode }}
+          UPDATE_FLUTTER_VERSION: ${{ inputs.update_flutter_version }}
+          FLUTTER_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::sync_to_loongbird=true requires secrets.LOONGBIRD_GITHUB_TOKEN."
+            exit 1
+          fi
+          if ! [[ "$LOONGBIRD_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::Invalid loongbird_repo '$LOONGBIRD_REPO'."
+            exit 1
+          fi
+
+          AUTH_B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          rm -rf loongbird_sync_repo
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+            clone --depth 1 --branch "$LOONGBIRD_BRANCH" \
+            "https://github.com/${LOONGBIRD_REPO}.git" \
+            loongbird_sync_repo
+
+          python3 shorebird/ci/loongbird/sync_loongbird_manifest.py merge \
+            --target loongbird_sync_repo/bin/internal/engine_artifacts.json \
+            --snippet engine_artifacts_snippet.json
+
+          if [ "$UPDATE_FLUTTER_VERSION" = "true" ]; then
+            if [ "$ENGINE_FLAVOR" = "ohos" ]; then
+              printf '%s\n' "$FLUTTER_SHA" > loongbird_sync_repo/bin/internal/flutter.ohos.version
+            else
+              printf '%s\n' "$FLUTTER_SHA" > loongbird_sync_repo/bin/internal/flutter.version
+            fi
+          fi
+
+          cd loongbird_sync_repo
+          if git diff --quiet && [ -z "$(git status --porcelain)" ]; then
+            echo "[sync] No changes to commit in ${LOONGBIRD_REPO}@${LOONGBIRD_BRANCH}."
+            exit 0
+          fi
+
+          git config user.name "loongbird-bot"
+          git config user.email "loongbird-bot@users.noreply.github.com"
+          COMMIT_MSG="chore(engine): sync ${ENGINE_FLAVOR} engine artifacts manifest (${ENGINE_REV:0:10})"
+          git add bin/internal/engine_artifacts.json
+          if [ "$UPDATE_FLUTTER_VERSION" = "true" ]; then
+            git add bin/internal/flutter.version bin/internal/flutter.ohos.version 2>/dev/null || true
+          fi
+
+          if [ "$SYNC_MODE" = "push" ]; then
+            git commit -m "$COMMIT_MSG"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+              push origin "HEAD:${LOONGBIRD_BRANCH}"
+            echo "[sync] Pushed manifest update directly to ${LOONGBIRD_REPO}@${LOONGBIRD_BRANCH}."
+          else
+            PR_BRANCH="ci/sync-engine-${ENGINE_FLAVOR}-${ENGINE_REV:0:10}"
+            git checkout -B "$PR_BRANCH"
+            git commit -m "$COMMIT_MSG"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+              push --force origin "HEAD:${PR_BRANCH}"
+            OPEN_PR_COUNT="$(gh pr list --repo "$LOONGBIRD_REPO" --head "$PR_BRANCH" --state open --json number --jq 'length')"
+            if [ "${OPEN_PR_COUNT:-0}" -gt 0 ]; then
+              echo "[sync] Updated existing open PR for branch ${PR_BRANCH}."
+            else
+              gh pr create \
+                --repo "$LOONGBIRD_REPO" \
+                --base "$LOONGBIRD_BRANCH" \
+                --head "$PR_BRANCH" \
+                --title "$COMMIT_MSG" \
+                --body "Automated engine artifact manifest update for \`${ENGINE_FLAVOR}\` engine revision \`${ENGINE_REV}\` (Release \`engine-${ENGINE_REV}\`)."
+            fi
+          fi
+
+      - name: Cleanup sync checkout
+        if: always()
+        run: rm -rf loongbird_sync_repo
+
+      - name: Prune older duplicate build caches on this branch
+        if: always()
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 shorebird/ci/loongbird/prune_gha_caches.py --all-scopes --keep-latest 1

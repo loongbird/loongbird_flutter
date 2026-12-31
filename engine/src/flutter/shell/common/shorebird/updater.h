@@ -6,17 +6,55 @@
 #define FLUTTER_SHELL_COMMON_SHOREBIRD_UPDATER_H_
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "flutter/shell/common/shorebird/launch_state.h"
 
 namespace flutter {
 namespace shorebird {
+
+inline constexpr uint8_t kCrashImageRelease = 1;
+inline constexpr uint8_t kCrashImageVmcode = 2;
+inline constexpr uint8_t kCrashImageEngine = 3;
+inline constexpr size_t kMaxCrashFrames = 64;
+
+/// Frames read from `Dart_GetStackTracePcOffsets` per crash. Frames in no
+/// image (VM stubs, deferred units) are dropped, so this reads more than
+/// `kMaxCrashFrames` to fill the report. It is a bound, not a guarantee: a
+/// stack with more such frames than that near the top reports fewer.
+inline constexpr size_t kMaxRawCrashFrames = 4 * kMaxCrashFrames;
+static_assert(kMaxRawCrashFrames > kMaxCrashFrames);
+static_assert(kMaxCrashFrames <=
+              UINT8_MAX);  // SelectCrashFrames returns a uint8_t.
+
+/// `Dart_StackFrameImage` values, mirrored here so the selection below can be
+/// tested without the Dart VM. dart_vm_initializer.cc asserts they match.
+inline constexpr uint8_t kDartFrameImageIsolate = 1;
+inline constexpr uint8_t kDartFrameImageBase = 2;
+
+/// Picks the frames a Dart crash report carries from the `raw_count` frames
+/// `Dart_GetStackTracePcOffsets` returned, keeping their order: drops frames
+/// in no image and stops once `kMaxCrashFrames` are kept. Base frames are the
+/// release; isolate frames are the patch when one is booted, else the
+/// release. Writes up to `kMaxCrashFrames` entries to `out_kinds` and
+/// `out_offsets` and returns how many.
+uint8_t SelectCrashFrames(const uint8_t* raw_images,
+                          const uint64_t* raw_offsets,
+                          size_t raw_count,
+                          bool patch_booted,
+                          uint8_t* out_kinds,
+                          uint64_t* out_offsets);
+
+/// Extracts up to `kMaxCrashFrames` virtual PC offsets from a Dart
+/// non-symbolic stack trace (`#NN ... virt <hex>`).
+std::vector<uint64_t> ParseVirtPcOffsets(std::string_view stack_trace);
 
 /// File callbacks for iOS patch loading.
 /// Mirrors the FileCallbacks struct from the Rust updater.
@@ -53,10 +91,12 @@ struct AppConfig {
   std::string host_bundle_id;
 };
 
-/// The patch a process runs.
+/// The single patch (code and assets together) chosen for this process.
 struct BootPatch {
   /// Path to the patch's code, or empty for the release's own code.
   std::string code_path;
+  /// Path to the patch's assets root directory, or empty when no patched assets.
+  std::string assets_dir;
 };
 
 /// Abstract interface for the Shorebird updater.
@@ -171,12 +211,20 @@ class Updater {
   /// @return Path to patch, or empty string if no patch available
   virtual std::string NextBootPatchPath() = 0;
 
+  /// Get the path to the patched assets root directory (`patches/<N>/assets`)
+  /// for the next boot patch, or empty string if no patched assets.
+  virtual std::string NextBootPatchAssetsDir() = 0;
+
   /// The patch this process runs. The first call validates the next boot patch
   /// and chooses it; later calls (add-to-app and desktop windows configure once
   /// per engine) return the same one. An update installed meanwhile moves
   /// `NextBootPatchPath`, but every engine in the process must run the patch
   /// its launch reports are about.
   BootPatch ChooseBootPatch();
+
+  /// Returns the patched assets directory chosen for this process, or empty
+  /// when the updater is not initialized or no patch assets apply.
+  static std::string BootPatchAssetsDir();
 
   // Boot lifecycle methods. The reports themselves run at most once per
   // process, and later calls are silently ignored. `ReportLaunchPaused`,
@@ -214,6 +262,17 @@ class Updater {
   /// on a launch before the device's first unlock, it reports that now.
   /// Cheap when there is nothing to report.
   virtual void ProtectedDataAvailable() {}
+
+  // Crash reporting (ADR-0021)
+  virtual uintptr_t CurrentBootPatchNumber() { return 0; }
+  virtual bool IsCrashReportingEnabled() { return false; }
+  virtual void ReportCrash(int32_t exception_class_id,
+                           uint8_t signal,
+                           uint8_t frame_count,
+                           const uint8_t* image_kinds,
+                           const uint64_t* pc_offsets) {}
+  virtual void RegisterAotImage(const std::string& elf_path,
+                                const uint8_t* isolate_instructions) {}
 
   // Singleton access
   static Updater& Instance();
@@ -275,6 +334,7 @@ class NoOpUpdater : public Updater {
   bool DoInit(const AppConfig& config) override { return true; }
   void ValidateNextBootPatch() override {}
   std::string NextBootPatchPath() override { return ""; }
+  std::string NextBootPatchAssetsDir() override { return ""; }
   void DoReportLaunchStart() override {}
   void DoReportLaunchSuccess() override {}
   void DoReportLaunchFailure() override {}
@@ -295,6 +355,7 @@ class RealUpdater : public Updater {
   bool DoInit(const AppConfig& config) override;
   void ValidateNextBootPatch() override;
   std::string NextBootPatchPath() override;
+  std::string NextBootPatchAssetsDir() override;
   void DoReportLaunchStart() override;
   void DoReportLaunchSuccess() override;
   void DoReportLaunchFailure() override;
@@ -303,8 +364,25 @@ class RealUpdater : public Updater {
   bool ShouldAutoUpdate() override;
   void StartUpdateThread() override;
   void ProtectedDataAvailable() override;
+  uintptr_t CurrentBootPatchNumber() override;
+  bool IsCrashReportingEnabled() override;
+  void ReportCrash(int32_t exception_class_id,
+                   uint8_t signal,
+                   uint8_t frame_count,
+                   const uint8_t* image_kinds,
+                   const uint64_t* pc_offsets) override;
+  void RegisterAotImage(const std::string& elf_path,
+                        const uint8_t* isolate_instructions) override;
 };
 #endif  // SHOREBIRD_PLATFORM_SUPPORTED
+
+/// Recorded crash report captured by MockUpdater in unit tests.
+struct CrashReport {
+  int32_t exception_class_id = 0;
+  uint8_t signal = 0;
+  std::vector<uint8_t> image_kinds;
+  std::vector<uint64_t> pc_offsets;
+};
 
 /// Mock implementation for testing.
 /// Tracks call counts and can be queried to verify behavior.
@@ -316,6 +394,7 @@ class MockUpdater : public Updater {
   bool DoInit(const AppConfig& config) override;
   void ValidateNextBootPatch() override;
   std::string NextBootPatchPath() override;
+  std::string NextBootPatchAssetsDir() override;
   void DoReportLaunchStart() override;
   void DoReportLaunchSuccess() override;
   void DoReportLaunchFailure() override;
@@ -323,6 +402,15 @@ class MockUpdater : public Updater {
   void DoReportLaunchResumed() override;
   bool ShouldAutoUpdate() override;
   void StartUpdateThread() override;
+  uintptr_t CurrentBootPatchNumber() override;
+  bool IsCrashReportingEnabled() override;
+  void ReportCrash(int32_t exception_class_id,
+                   uint8_t signal,
+                   uint8_t frame_count,
+                   const uint8_t* image_kinds,
+                   const uint64_t* pc_offsets) override;
+  void RegisterAotImage(const std::string& elf_path,
+                        const uint8_t* isolate_instructions) override {}
 
   // Test accessors
   int init_count() const { return init_count_; }
@@ -334,6 +422,9 @@ class MockUpdater : public Updater {
   int launch_resumed_count() const { return launch_resumed_count_; }
   int start_update_thread_count() const { return start_update_thread_count_; }
   const std::vector<std::string>& call_log() const { return call_log_; }
+  const std::vector<CrashReport>& crash_reports() const {
+    return crash_reports_;
+  }
 
   // Last init parameters (for verification)
   const std::string& last_release_version() const {
@@ -345,8 +436,17 @@ class MockUpdater : public Updater {
   // Test configuration
   void set_init_result(bool value) { init_result_ = value; }
   void set_should_auto_update(bool value) { should_auto_update_ = value; }
+  void set_current_boot_patch_number(uintptr_t patch_number) {
+    current_boot_patch_number_ = patch_number;
+  }
+  void set_crash_reporting_enabled(bool enabled) {
+    crash_reporting_enabled_ = enabled;
+  }
   void set_next_boot_patch_path(const std::string& path) {
     next_boot_patch_path_ = path;
+  }
+  void set_next_boot_patch_assets_dir(const std::string& dir) {
+    next_boot_patch_assets_dir_ = dir;
   }
 
   // Reset all counters and logs
@@ -363,10 +463,14 @@ class MockUpdater : public Updater {
   int start_update_thread_count_ = 0;
   bool init_result_ = true;
   bool should_auto_update_ = false;
+  uintptr_t current_boot_patch_number_ = 0;
+  bool crash_reporting_enabled_ = false;
   std::string next_boot_patch_path_;
+  std::string next_boot_patch_assets_dir_;
   std::string last_release_version_;
   std::string last_yaml_config_;
   AppConfig last_config_;
+  std::vector<CrashReport> crash_reports_;
   std::vector<std::string> call_log_;
 };
 

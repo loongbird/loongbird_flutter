@@ -24,7 +24,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../../src/common.dart';
 import '../../../src/context.dart';
 import '../../../src/fake_process_manager.dart';
-import '../../../src/fakes.dart';
+import '../../../src/fakes.dart' hide FakeProcess;
 import '../../../src/package_config.dart';
 
 final Platform macPlatform = FakePlatform(
@@ -766,6 +766,117 @@ void main() {
       Platform: () => macPlatform,
     },
   );
+
+  testUsingContext(
+    'ReleaseIosApplicationBundle compiles shorebird.yaml using the flavor app_id',
+    () async {
+      environment.defines[kBuildMode] = 'release';
+      environment.defines[kXcodeAction] = 'install';
+      environment.defines[kFlavor] = 'internal';
+
+      fileSystem.file('pubspec.yaml')
+        ..createSync()
+        ..writeAsStringSync('''
+name: example
+flutter:
+  assets:
+    - shorebird.yaml
+''');
+
+      fileSystem.file('shorebird.yaml')
+        ..createSync()
+        ..writeAsStringSync('''
+app_id: base-app-id
+flavors:
+  internal: internal-app-id
+  stable: stable-app-id
+''');
+
+      writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'example');
+
+      fileSystem
+          .file(fileSystem.path.join('ios', 'Flutter', 'AppFrameworkInfo.plist'))
+          .createSync(recursive: true);
+      environment.buildDir
+          .childDirectory('App.framework')
+          .childFile('App')
+          .createSync(recursive: true);
+      environment.buildDir.childFile('native_assets.json').createSync();
+
+      final Directory frameworkDirectory = environment.outputDir.childDirectory('App.framework');
+      final File frameworkDirectoryBinary = frameworkDirectory.childFile('App');
+      final File infoPlist = frameworkDirectory.childFile('Info.plist');
+      processManager.addCommands(<FakeCommand>[
+        createPlutilFakeCommand(infoPlist),
+        FakeCommand(
+          command: <String>[
+            'xattr',
+            '-r',
+            '-d',
+            'com.apple.FinderInfo',
+            frameworkDirectoryBinary.path,
+          ],
+        ),
+        FakeCommand(
+          command: <String>['codesign', '--force', '--sign', '-', frameworkDirectoryBinary.path],
+        ),
+      ]);
+
+      await const ReleaseIosApplicationBundle().build(environment);
+
+      final File compiledYaml = frameworkDirectory
+          .childDirectory('flutter_assets')
+          .childFile('shorebird.yaml');
+      expect(compiledYaml.readAsStringSync(), 'app_id: internal-app-id');
+    },
+    overrides: <Type, Generator>{
+      FileSystem: () => fileSystem,
+      ProcessManager: () => processManager,
+      Platform: () => macPlatform,
+    },
+  );
+
+  // Shorebird-specific: iOS snapshots dump deterministic link info directly
+  // via gen_snapshot (and optional 2-pass DD when SHOREBIRD_DD_MAX_BYTES > 0).
+  for (final release in <bool>[true, false]) {
+    final recorder = _RecordingProcessManager();
+    testUsingContext(
+      'AotAssembly${release ? 'Release' : 'Profile'} passes Shorebird link info flags to gen_snapshot',
+      () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        final environment = Environment.test(
+          fileSystem.currentDirectory,
+          defines: <String, String>{
+            kTargetPlatform: 'ios',
+            kSdkRoot: 'path/to/iPhoneOS.sdk',
+            kBuildMode: release ? 'release' : 'profile',
+            kIosArchs: 'arm64',
+          },
+          processManager: recorder,
+          artifacts: artifacts,
+          logger: logger,
+          fileSystem: fileSystem,
+        );
+        environment.buildDir.childFile('app.dill').createSync(recursive: true);
+
+        // The recorder fails every process, so the build stops after the
+        // first snapshot command.
+        final Target target = release ? const AotAssemblyRelease() : const AotAssemblyProfile();
+        await expectLater(target.build(environment), throwsException);
+        final List<String> first = recorder.commands.first;
+        expect(first, contains('--deterministic'));
+        expect(
+          first,
+          contains('--print_class_table_link_info_to=${environment.buildDir.path}/App.ct.link'),
+        );
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => recorder,
+        Platform: () => macPlatform,
+      },
+    );
+  }
 
   testUsingContext(
     'AotAssemblyRelease throws exception if asked to build for simulator',
@@ -1632,5 +1743,26 @@ class FakeStdio extends Fake implements Stdio {
   @override
   void stderrWrite(String message, {void Function(String, dynamic, StackTrace)? fallback}) {
     buffer.writeln(message);
+  }
+}
+
+/// Records each command started and fails it with exit code 1.
+class _RecordingProcessManager extends Fake implements ProcessManager {
+  final List<List<String>> commands = <List<String>>[];
+
+  @override
+  bool canRun(Object? executable, {String? workingDirectory}) => true;
+
+  @override
+  Future<Process> start(
+    List<Object> command, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+    bool includeParentEnvironment = true,
+    bool runInShell = false,
+    ProcessStartMode mode = ProcessStartMode.normal,
+  }) async {
+    commands.add(command.map((Object arg) => '$arg').toList());
+    return FakeProcess(exitCode: 1);
   }
 }

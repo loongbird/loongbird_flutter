@@ -647,8 +647,17 @@ class FlutterPlugin : Plugin<Project> {
             val dartDefinesValue: String? = project.findProperty("dart-defines")?.toString()
             val performanceMeasurementFileValue: String? =
                 project.findProperty("performance-measurement-file")?.toString()
+            val shorebirdTraceFileValue: String? =
+                project.findProperty("shorebird-trace-file")?.toString()
             val codeSizeDirectoryValue: String? =
                 project.findProperty("code-size-directory")?.toString()
+            // Shorebird-specific.
+            val shorebirdPublicKeyValue: String? =
+                project.findProperty("shorebird-public-key")?.toString()
+            val shorebirdReleaseVersionValue: String? =
+                project.findProperty("shorebird-release-version")?.toString()
+            val shorebirdAppIdValue: String? =
+                project.findProperty("shorebird-app-id")?.toString()
             val deferredComponentsValue: Boolean =
                 project.findProperty("deferred-components")?.toString()?.toBoolean() ?: false
             val validateDeferredComponentsValue: Boolean =
@@ -737,7 +746,11 @@ class FlutterPlugin : Plugin<Project> {
                     dartObfuscation = dartObfuscationValue
                     dartDefines = dartDefinesValue
                     performanceMeasurementFile = performanceMeasurementFileValue
+                    shorebirdTraceFile = shorebirdTraceFileValue
                     codeSizeDirectory = codeSizeDirectoryValue
+                    shorebirdPublicKey = shorebirdPublicKeyValue
+                    shorebirdReleaseVersion = shorebirdReleaseVersionValue
+                    shorebirdAppId = shorebirdAppIdValue
                     deferredComponents = deferredComponentsValue
                     validateDeferredComponents = validateDeferredComponentsValue
                     flavor = flavorValue

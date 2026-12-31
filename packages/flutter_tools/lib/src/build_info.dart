@@ -19,6 +19,7 @@ import 'convert.dart';
 import 'darwin/darwin.dart';
 import 'globals.dart' as globals;
 import 'runner/flutter_command.dart' show FlutterOptions;
+import 'shorebird/shorebird_defines.dart';
 
 /// Whether icon font subsetting is enabled by default.
 const kIconTreeShakerEnabledDefault = true;
@@ -44,6 +45,12 @@ class BuildInfo {
     List<String>? dartExperiments,
     required this.treeShakeIcons,
     this.performanceMeasurementFile,
+    this.shorebirdTraceFilePath,
+    this.shorebirdPublicKey,
+    this.shorebirdDdMaxBytes,
+    this.shorebirdReleaseVersion,
+    this.shorebirdAppId,
+    this.nativeCache = false,
     required this.packageConfigPath,
     this.codeSizeDirectory,
     this.androidGradleDaemon = true,
@@ -89,6 +96,12 @@ class BuildInfo {
       dartDefines: dartDefines ?? this.dartDefines,
       dartExperiments: dartExperiments,
       performanceMeasurementFile: performanceMeasurementFile,
+      shorebirdTraceFilePath: shorebirdTraceFilePath,
+      shorebirdPublicKey: shorebirdPublicKey,
+      shorebirdDdMaxBytes: shorebirdDdMaxBytes,
+      shorebirdReleaseVersion: shorebirdReleaseVersion,
+      shorebirdAppId: shorebirdAppId,
+      nativeCache: nativeCache,
       packageConfigPath: packageConfigPath ?? this.packageConfigPath,
       codeSizeDirectory: codeSizeDirectory,
       androidGradleDaemon: androidGradleDaemon,
@@ -178,6 +191,39 @@ class BuildInfo {
   /// This is not considered a build input and will not force assemble to
   /// rerun tasks.
   final String? performanceMeasurementFile;
+
+  /// Path to the Shorebird build-trace output file. When non-null, the
+  /// Shorebird-specific build-trace plumbing emits a Chrome Trace Event
+  /// Format JSON file here. Named `shorebird` to keep the fork's
+  /// surface area visibly distinct from upstream Flutter.
+  final String? shorebirdTraceFilePath;
+
+  /// Shorebird: the patch public key written into the generated shorebird.yaml,
+  /// read from the `SHOREBIRD_PUBLIC_KEY` environment variable.
+  final String? shorebirdPublicKey;
+
+  /// Shorebird: cap on the 2-pass DD table in bytes, read from
+  /// `SHOREBIRD_DD_MAX_BYTES`.
+  final String? shorebirdDdMaxBytes;
+
+  /// Whether to reuse cached native build shells locally when native inputs
+  /// are unchanged. Not forwarded into build system defines or Gradle/Xcode
+  /// configs so toggling it never invalidates upstream build directories.
+  final bool nativeCache;
+
+  /// Shorebird: an add-to-app module's release version, written into the
+  /// generated shorebird.yaml as `release_version`, read from the
+  /// `SHOREBIRD_RELEASE_VERSION` environment variable. The shorebird CLI sets
+  /// it only for aar and ios-framework builds.
+  final String? shorebirdReleaseVersion;
+
+  /// Shorebird: the app ID written into the generated shorebird.yaml in place
+  /// of the one the checked-in shorebird.yaml names, read from the
+  /// `SHOREBIRD_APP_ID` environment variable. The shorebird CLI sets it only
+  /// for aar and ios-framework builds, to the app ID of the `--flavor` the
+  /// module was released with: a module has no Gradle product flavors or Xcode
+  /// schemes, so it can't be built with Flutter's `--flavor`.
+  final String? shorebirdAppId;
 
   /// If provided, an output directory where one or more v8-style heap snapshots
   /// will be written for code size profiling.
@@ -375,7 +421,13 @@ class BuildInfo {
       kFileSystemScheme: ?fileSystemScheme,
       kBuildName: ?buildName,
       kBuildNumber: ?buildNumber,
+      kFlavor: ?flavor,
       if (useLocalCanvasKit) kUseLocalCanvasKitFlag: useLocalCanvasKit.toString(),
+      if (shorebirdPublicKey != null)
+        kShorebirdPublicKey: encodeShorebirdPublicKey(shorebirdPublicKey!),
+      kShorebirdDdMaxBytes: ?shorebirdDdMaxBytes,
+      kShorebirdReleaseVersion: ?shorebirdReleaseVersion,
+      kShorebirdAppId: ?shorebirdAppId,
     };
   }
 
@@ -403,8 +455,20 @@ class BuildInfo {
       'PACKAGE_CONFIG': packageConfigPath,
       'CODE_SIZE_DIRECTORY': ?codeSizeDirectory,
       'FLAVOR': ?flavor,
+      if (shorebirdPublicKey != null)
+        'SHOREBIRD_ENCODED_PUBLIC_KEY': encodeShorebirdPublicKey(shorebirdPublicKey!),
+      if (shorebirdDdMaxBytes != null) 'SHOREBIRD_BUILD_DD_MAX_BYTES': shorebirdDdMaxBytes!,
     };
   }
+
+  /// Shorebird: the Gradle arguments that bake [shorebirdReleaseVersion] and
+  /// [shorebirdAppId]. Only `flutter build aar` adds them, so an app build
+  /// (apk, appbundle) never reports a module's version or app ID even if the
+  /// environment variables leak into it.
+  List<String> toShorebirdAarGradleConfig() => <String>[
+    if (shorebirdReleaseVersion != null) '-Pshorebird-release-version=$shorebirdReleaseVersion',
+    if (shorebirdAppId != null) '-Pshorebird-app-id=$shorebirdAppId',
+  ];
 
   /// Convert this config to a series of project level arguments to be passed
   /// on the command line to gradle.
@@ -425,6 +489,8 @@ class BuildInfo {
       if (performanceMeasurementFile != null)
         '-Pperformance-measurement-file=$performanceMeasurementFile',
       if (codeSizeDirectory != null) '-Pcode-size-directory=$codeSizeDirectory',
+      if (shorebirdPublicKey != null)
+        '-Pshorebird-public-key=${encodeShorebirdPublicKey(shorebirdPublicKey!)}',
       for (final String projectArg in androidProjectArgs) '-P$projectArg',
       if (androidGradleProjectCacheDir != null) '--project-cache-dir=$androidGradleProjectCacheDir',
     ];

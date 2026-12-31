@@ -19,6 +19,8 @@ import 'package:flutter_tools/src/build_system/depfile.dart';
 import 'package:flutter_tools/src/build_system/targets/assets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/globals.dart' as globals;
+import 'package:flutter_tools/src/shorebird/shorebird_defines.dart';
+import 'package:yaml/yaml.dart';
 
 import '../../../src/common.dart';
 import '../../../src/context.dart';
@@ -421,6 +423,180 @@ flutter:
       );
     },
   );
+
+  group('CopyAssets compiles shorebird.yaml using the environment flavor', () {
+    const shorebirdYamlContents = '''
+app_id: base-app-id
+flavors:
+  internal: internal-app-id
+  stable: stable-app-id
+''';
+
+    void writeProjectWithShorebirdYaml() {
+      fileSystem.file('pubspec.yaml')
+        ..createSync()
+        ..writeAsStringSync('''
+name: example
+flutter:
+  assets:
+    - shorebird.yaml
+''');
+      fileSystem.file('shorebird.yaml')
+        ..createSync()
+        ..writeAsStringSync(shorebirdYamlContents);
+      writePackageConfigFiles(directory: globals.fs.currentDirectory, mainLibName: 'example');
+    }
+
+    testUsingContext(
+      'falls back to top-level app_id when no flavor is set',
+      () async {
+        writeProjectWithShorebirdYaml();
+
+        await const CopyAssets().build(environment);
+
+        final File compiled = fileSystem.file(
+          '${environment.buildDir.path}/flutter_assets/shorebird.yaml',
+        );
+        expect(compiled.readAsStringSync(), 'app_id: base-app-id');
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+
+    testUsingContext(
+      'uses the flavor app_id when flavor is set',
+      () async {
+        environment.defines[kFlavor] = 'internal';
+        writeProjectWithShorebirdYaml();
+
+        await const CopyAssets().build(environment);
+
+        final File compiled = fileSystem.file(
+          '${environment.buildDir.path}/flutter_assets/shorebird.yaml',
+        );
+        expect(compiled.readAsStringSync(), 'app_id: internal-app-id');
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+
+    testUsingContext(
+      'writes patch_public_key from the ShorebirdPublicKey define',
+      () async {
+        environment.defines[kShorebirdPublicKey] = encodeShorebirdPublicKey('MAYCAQcCAQM=');
+        writeProjectWithShorebirdYaml();
+
+        await const CopyAssets().build(environment);
+
+        final File compiled = fileSystem.file(
+          '${environment.buildDir.path}/flutter_assets/shorebird.yaml',
+        );
+        expect(loadYaml(compiled.readAsStringSync()), <String, String>{
+          'app_id': 'base-app-id',
+          'patch_public_key': 'MBowDQYJKoZIhvcNAQEBBQADCQAwBgIBBwIBAw==',
+        });
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+
+    testUsingContext(
+      'writes release_version from the ShorebirdReleaseVersion define',
+      () async {
+        // 1.10 would read back as the number 1.1 if written unquoted.
+        environment.defines[kShorebirdReleaseVersion] = '1.10';
+        writeProjectWithShorebirdYaml();
+
+        await const CopyAssets().build(environment);
+
+        final File compiled = fileSystem.file(
+          '${environment.buildDir.path}/flutter_assets/shorebird.yaml',
+        );
+        // The updater's own line parser strips these quotes (ADR-0059).
+        expect(compiled.readAsStringSync(), 'app_id: base-app-id\nrelease_version: "1.10"');
+        expect(loadYaml(compiled.readAsStringSync()), <String, String>{
+          'app_id': 'base-app-id',
+          'release_version': '1.10',
+        });
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+
+    testUsingContext(
+      'writes app_id from the ShorebirdAppId define in place of the top-level app_id',
+      () async {
+        environment.defines[kShorebirdAppId] = 'module-app-id';
+        writeProjectWithShorebirdYaml();
+
+        await const CopyAssets().build(environment);
+
+        final File compiled = fileSystem.file(
+          '${environment.buildDir.path}/flutter_assets/shorebird.yaml',
+        );
+        expect(compiled.readAsStringSync(), 'app_id: module-app-id');
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+
+    testUsingContext(
+      'writes app_id from the ShorebirdAppId define in place of the flavor app_id',
+      () async {
+        environment.defines[kShorebirdAppId] = 'module-app-id';
+        environment.defines[kFlavor] = 'internal';
+        writeProjectWithShorebirdYaml();
+
+        await const CopyAssets().build(environment);
+
+        final File compiled = fileSystem.file(
+          '${environment.buildDir.path}/flutter_assets/shorebird.yaml',
+        );
+        expect(compiled.readAsStringSync(), 'app_id: module-app-id');
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+
+    testUsingContext(
+      'ignores SHOREBIRD_PUBLIC_KEY in the environment',
+      () async {
+        environment = Environment.test(
+          fileSystem.currentDirectory,
+          processManager: FakeProcessManager.any(),
+          artifacts: Artifacts.test(),
+          fileSystem: fileSystem,
+          logger: logger,
+          platform: FakePlatform(environment: <String, String>{'SHOREBIRD_PUBLIC_KEY': 'env-key'}),
+          defines: <String, String>{kBuildMode: BuildMode.debug.cliName},
+        );
+        writeProjectWithShorebirdYaml();
+
+        await const CopyAssets().build(environment);
+
+        final File compiled = fileSystem.file(
+          '${environment.buildDir.path}/flutter_assets/shorebird.yaml',
+        );
+        expect(compiled.readAsStringSync(), 'app_id: base-app-id');
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+  });
 
   testUsingContext(
     'transforms assets declared with transformers',

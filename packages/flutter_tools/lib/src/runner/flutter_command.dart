@@ -130,6 +130,11 @@ abstract final class FlutterOptions {
   static const kDartDefineFromFileOption = 'dart-define-from-file';
   static const kWebDefinesOption = 'web-define';
   static const kPerformanceMeasurementFile = 'performance-measurement-file';
+  // Shorebird-specific build-trace option. Prefixed so the flag name and
+  // generated env vars / Gradle properties don't squat on identifiers
+  // upstream Flutter might want later.
+  static const kShorebirdTrace = 'shorebird-trace';
+  static const kShorebirdNativeCache = 'shorebird-native-cache';
   static const kDeviceUser = 'device-user';
   static const kDeviceTimeout = 'device-timeout';
   static const kDeviceConnection = 'device-connection';
@@ -811,7 +816,9 @@ abstract class FlutterCommand extends Command<void> {
   void usesWebResourcesCdnFlag() {
     argParser.addFlag(
       FlutterOptions.kWebResourcesCdnFlag,
-      defaultsTo: true,
+      // Shorebird: off by default (upstream: defaultsTo: true). Flutter's CDN
+      // (gstatic.com/flutter-canvaskit) has no CanvasKit for Shorebird's
+      // engine revisions, so load the copy built into build/web/canvaskit/.
       help: 'Use Web static resources hosted on a CDN.',
     );
   }
@@ -1065,6 +1072,30 @@ abstract class FlutterCommand extends Command<void> {
     );
   }
 
+  void usesShorebirdTraceOption({bool hide = false}) {
+    argParser.addOption(
+      FlutterOptions.kShorebirdTrace,
+      help:
+          'Output a Chrome Trace Event Format JSON file for build '
+          'profiling. The resulting file can be viewed at '
+          'https://ui.perfetto.dev. Shorebird-specific; named to avoid '
+          'colliding with any future upstream trace option.',
+      hide: hide,
+      valueHelp: 'path/to/shorebird-trace.json',
+    );
+    usesShorebirdNativeCacheOption(hide: hide);
+  }
+
+  void usesShorebirdNativeCacheOption({bool hide = false}) {
+    argParser.addFlag(
+      FlutterOptions.kShorebirdNativeCache,
+      help:
+          'Loongbird-specific: reuse cached native build shells when native '
+          'inputs are unchanged. Automatically disabled in CI environments.',
+      hide: hide,
+    );
+  }
+
   void addAndroidSpecificBuildOptions({bool hide = false}) {
     argParser.addFlag(
       FlutterOptions.kAndroidGradleDaemon,
@@ -1163,6 +1194,7 @@ abstract class FlutterCommand extends Command<void> {
     usesDartDefineOption();
     usesExtraDartFlagOptions(verboseHelp: verboseHelp);
     usesPubOption();
+    usesShorebirdTraceOption(hide: !verboseHelp);
     usesTargetOption();
     usesTrackWidgetCreation(verboseHelp: verboseHelp);
     usesBuildNumberOption();
@@ -1483,6 +1515,14 @@ abstract class FlutterCommand extends Command<void> {
         ? stringArg(FlutterOptions.kPerformanceMeasurementFile)
         : null;
 
+    final String? shorebirdTraceFilePath =
+        argParser.options.containsKey(FlutterOptions.kShorebirdTrace)
+        ? stringArg(FlutterOptions.kShorebirdTrace)
+        : null;
+    final bool nativeCache =
+        argParser.options.containsKey(FlutterOptions.kShorebirdNativeCache) &&
+        boolArg(FlutterOptions.kShorebirdNativeCache);
+
     final Map<String, Object?> defineConfigJsonMap = extractDartDefineConfigJsonMap();
     final List<String> dartDefines = extractDartDefines(defineConfigJsonMap: defineConfigJsonMap);
 
@@ -1515,6 +1555,15 @@ abstract class FlutterCommand extends Command<void> {
     _addFlutterVersionToDartDefines(globals.flutterVersion, dartDefines);
     _addFeatureFlagsToDartDefines(dartDefines);
 
+    // Shorebird-specific: the shorebird CLI sets these environment variables
+    // on `flutter build`. They are the only ones read here, and BuildInfo
+    // passes them to `flutter assemble` as defines.
+    final String? shorebirdPublicKey = globals.platform.environment['SHOREBIRD_PUBLIC_KEY'];
+    final String? shorebirdDdMaxBytes = globals.platform.environment['SHOREBIRD_DD_MAX_BYTES'];
+    final String? shorebirdReleaseVersion =
+        globals.platform.environment['SHOREBIRD_RELEASE_VERSION'];
+    final String? shorebirdAppId = globals.platform.environment['SHOREBIRD_APP_ID'];
+
     return BuildInfo(
       buildMode,
       flavor,
@@ -1535,6 +1584,12 @@ abstract class FlutterCommand extends Command<void> {
       dartDefines: dartDefines,
       dartExperiments: experiments,
       performanceMeasurementFile: performanceMeasurementFile,
+      shorebirdTraceFilePath: shorebirdTraceFilePath,
+      shorebirdPublicKey: shorebirdPublicKey == '' ? null : shorebirdPublicKey,
+      shorebirdDdMaxBytes: shorebirdDdMaxBytes == '' ? null : shorebirdDdMaxBytes,
+      shorebirdReleaseVersion: shorebirdReleaseVersion == '' ? null : shorebirdReleaseVersion,
+      shorebirdAppId: shorebirdAppId == '' ? null : shorebirdAppId,
+      nativeCache: nativeCache,
       packageConfigPath: packagesPath ?? packageConfigFile.path,
       codeSizeDirectory: codeSizeDirectory,
       androidGradleDaemon: androidGradleDaemon,

@@ -32,6 +32,10 @@ import '../convert.dart';
 import '../flutter_manifest.dart';
 import '../globals.dart' as globals;
 import '../project.dart';
+import '../shorebird/android_build_trace_session.dart';
+import '../shorebird/android_native_build_cache_hook.dart';
+import '../shorebird/android_native_shell_swapper.dart';
+import '../shorebird/native_build_cache_session.dart';
 import 'android_builder.dart';
 import 'android_sdk.dart';
 import 'android_studio.dart';
@@ -175,6 +179,8 @@ class AndroidGradleBuilder implements AndroidBuilder {
     AndroidSdk? androidSdk,
   }) : _java = java,
        _logger = logger,
+       _platform = platform,
+       _processManager = processManager,
        _fileSystem = fileSystem,
        _artifacts = artifacts,
        _analytics = analytics,
@@ -186,6 +192,8 @@ class AndroidGradleBuilder implements AndroidBuilder {
 
   final Java? _java;
   final Logger _logger;
+  final Platform _platform;
+  final ProcessManager _processManager;
   final ProcessUtils _processUtils;
   final FileSystem _fileSystem;
   final Artifacts _artifacts;
@@ -289,6 +297,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
     VoidCallback? postRunTask,
     int? maxRetries,
     _OutputParser? outputParser,
+    void Function(Process process)? onStart,
   }) async {
     final bool usesAndroidX = isAppUsingAndroidX(project.android.hostAppGradleRoot);
     final String? agpVersion = gradle.getAgpVersion(
@@ -355,6 +364,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
         allowReentrantFlutter: true,
         environment: _java?.environment,
         mapFunction: consumeLog,
+        onStart: onStart,
       );
     } on ProcessException catch (exception) {
       consumeLog(exception.toString());
@@ -501,6 +511,7 @@ To fix this, you can either:
     bool deferredComponentsEnabled = false,
     int retry = 0,
     @visibleForTesting int? maxRetries,
+    @visibleForTesting AndroidNativeShellSwapper? nativeCacheSwapper,
   }) async {
     if (!project.android.isSupportedVersion) {
       _exitWithUnsupportedProjectMessage(_logger.terminal, _analytics);
@@ -537,8 +548,53 @@ To fix this, you can either:
       return;
     }
 
-    // Assembly work starts here.
+    final AndroidBuildTraceSession? traceSession = AndroidBuildTraceSession.maybeStart(
+      androidBuildInfo,
+      _fileSystem,
+      project.android.buildDirectory,
+      projectDirectory: project.directory,
+    );
+
     final BuildInfo buildInfo = androidBuildInfo.buildInfo;
+    Map<String, Object?>? nativeCacheArgs;
+    final NativeBuildCacheSession<File>? cacheSession = startAndroidNativeBuildCache(
+      project: project,
+      androidBuildInfo: androidBuildInfo,
+      target: target,
+      isBuildingBundle: isBuildingBundle,
+      outputDirectory: isBuildingBundle ? getBundleDirectory(project) : getApkDirectory(project),
+      fileSystem: _fileSystem,
+      platform: _platform,
+      processManager: _processManager,
+      logger: _logger,
+      androidSdk: _androidSdk ?? globals.androidSdk,
+      java: _java,
+      isLocalEngine: _artifacts.localEngineInfo != null,
+      onTraceArgs: (Map<String, Object?> args) => nativeCacheArgs = args,
+      // ignore: invalid_use_of_visible_for_testing_member
+      swapper: nativeCacheSwapper,
+    );
+    final File? cachedArtifact = await cacheSession?.tryRestore();
+    if (cachedArtifact != null) {
+      if (!isBuildingBundle) {
+        cachedArtifact.parent
+            .childFile('${cachedArtifact.basename}.sha1')
+            .writeAsStringSync(calculateSha(cachedArtifact));
+      }
+      traceSession?.finish(
+        buildTarget: isBuildingBundle ? 'appbundle' : 'apk',
+        printStatus: _logger.printStatus,
+        outputArtifact: cachedArtifact,
+        nativeCacheArgs: nativeCacheArgs,
+      );
+      final appSize = ' (${getSizeAsPlatformMB(cachedArtifact.lengthSync())})';
+      _logger.printStatus(
+        '${_logger.terminal.successMark} '
+        'Built ${_fileSystem.path.relative(cachedArtifact.path)}$appSize',
+        color: TerminalColor.green,
+      );
+      return;
+    }
     final String assembleTask = isBuildingBundle
         ? getBundleTaskFor(buildInfo)
         : getAssembleTaskFor(buildInfo);
@@ -614,6 +670,7 @@ To fix this, you can either:
       }
     }
     options.addAll(androidBuildInfo.buildInfo.toGradleConfig());
+    options.addAll(traceSession?.extraGradleOptions(assembleTask) ?? const <String>[]);
     if (buildInfo.fileSystemRoots.isNotEmpty) {
       options.add('-Pfilesystem-roots=${buildInfo.fileSystemRoots.join('|')}');
     }
@@ -629,8 +686,10 @@ To fix this, you can either:
     final int exitCode = await _runGradleTask(
       assembleTask,
       preRunTask: () {
+        traceSession?.onGradleAboutToStart();
         sw = Stopwatch()..start();
       },
+      onStart: (process) => traceSession?.onGradleSpawn(process),
       postRunTask: () {
         final Duration elapsedDuration = sw.elapsed;
         _analytics.send(
@@ -648,7 +707,12 @@ To fix this, you can either:
       gradleExecutablePath: gradleExecutablePath,
     );
 
+    traceSession?.onGradleFinished(assembleTask);
+
     if (exitCode != 0) {
+      // Abort the trace before the compatibility check, which exits the tool on
+      // an incompatible pair and would otherwise strand the session.
+      traceSession?.abortOnGradleFailure();
       await _checkJavaAndGradleCompatibility(project, androidBuildInfo.buildInfo);
       throwToolExit(
         'Gradle task $assembleTask failed with exit code $exitCode',
@@ -658,6 +722,12 @@ To fix this, you can either:
 
     if (isBuildingBundle) {
       final File bundleFile = findBundleFile(project, buildInfo, _logger, _analytics);
+      traceSession?.finish(
+        buildTarget: 'appbundle',
+        printStatus: _logger.printStatus,
+        outputArtifact: bundleFile,
+        nativeCacheArgs: nativeCacheArgs,
+      );
 
       if ((buildInfo.mode == BuildMode.release) &&
           !(await _isAabStrippedOfDebugSymbols(
@@ -667,6 +737,7 @@ To fix this, you can either:
           ))) {
         throwToolExit(failedToStripDebugSymbolsErrorMessage);
       }
+      cacheSession?.populate(bundleFile);
 
       final appSize = (buildInfo.mode == BuildMode.debug)
           ? '' // Don't display the size when building a debug variant.
@@ -690,6 +761,8 @@ To fix this, you can either:
     final Directory apkDirectory = getApkDirectory(project);
 
     // Generate sha1 for every generated APKs.
+    File? singleApk;
+    var apkCount = 0;
     for (final File apkFile in apkFilesPaths.map(apkDirectory.childFile)) {
       if (!apkFile.existsSync()) {
         _exitWithExpectedFileNotFound(
@@ -717,7 +790,18 @@ To fix this, you can either:
       if (buildInfo.codeSizeDirectory != null) {
         await _performCodeSizeAnalysis('apk', apkFile, androidBuildInfo);
       }
+      singleApk = apkFile;
+      apkCount++;
     }
+    if (apkCount == 1) {
+      cacheSession?.populate(singleApk);
+    }
+    traceSession?.finish(
+      buildTarget: 'apk',
+      printStatus: _logger.printStatus,
+      outputArtifact: apkCount == 1 ? singleApk : null,
+      nativeCacheArgs: nativeCacheArgs,
+    );
   }
 
   // Checks whether AGP has successfully stripped debug symbols from native libraries
@@ -777,10 +861,26 @@ To fix this, you can either:
     }
 
     if (!(result.stdout.contains('libapp.so.sym') || result.stdout.contains('libapp.so.dbg'))) {
-      _logger.printTrace(
-        'libapp.so.sym or libapp.so.dbg not present when checking final appbundle for debug symbols.',
+      // Shorebird-specific: demote upstream's fatal check to a warning.
+      //
+      // Upstream Flutter PR #181275 (3.44) inverted libapp.so strip
+      // responsibility — Flutter stopped stripping it, AGP is expected to,
+      // and this check fails the build if `.sym/.dbg` is absent. Apps that
+      // keep libapp.so unstripped (legacy `keepDebugSymbols.add("**/libapp.so")`)
+      // or pass `--strip` to gen_snapshot themselves (e.g.
+      // `--extra-gen-snapshot-options=--strip`) produce AABs without
+      // `libapp.so.sym`. Returning `true` here lets the
+      // build succeed; the trade-off is that Play Console won't get Dart
+      // crash symbols for these AABs. New apps should remove the legacy
+      // `keepDebugSymbols` line to re-enable AGP-side stripping.
+      _logger.printWarning(
+        'libapp.so.sym or libapp.so.dbg not present when checking final '
+        'appbundle for debug symbols. Play Console will not receive Dart '
+        'crash symbols for this build. To enable, remove '
+        '`packaging.jniLibs.keepDebugSymbols.add("**/libapp.so")` from '
+        'android/app/build.gradle.kts.',
       );
-      return false;
+      return true;
     }
 
     return true;
@@ -848,6 +948,16 @@ To fix this, you can either:
     final String aarTask = getAarTaskFor(buildInfo);
     final Status status = _logger.startProgress("Running Gradle task '$aarTask'...");
 
+    // When a caller runs `flutter build aar` multiple modes in one
+    // invocation (debug + profile + release), each iteration's trace
+    // overwrites the previous one. Shorebird's release flow only
+    // builds release mode, so this isn't a concern in practice.
+    final AndroidBuildTraceSession? traceSession = AndroidBuildTraceSession.maybeStart(
+      androidBuildInfo,
+      _fileSystem,
+      project.android.buildDirectory,
+    );
+
     final String flutterRoot = _fileSystem.path.absolute(Cache.flutterRoot!);
     final String initScript = _fileSystem.path.join(
       flutterRoot,
@@ -879,6 +989,7 @@ To fix this, you can either:
       command.add('-Ptarget=$target');
     }
     command.addAll(androidBuildInfo.buildInfo.toGradleConfig());
+    command.addAll(androidBuildInfo.buildInfo.toShorebirdAarGradleConfig());
     command.addAll(_getAndroidNdkProvisioningProperties());
     if (buildInfo.dartObfuscation && buildInfo.mode != BuildMode.release) {
       _logger.printStatus(
@@ -922,8 +1033,10 @@ To fix this, you can either:
       command.add('-Ptarget-platform=$targetPlatforms');
     }
 
+    command.addAll(traceSession?.extraGradleOptions(aarTask) ?? const <String>[]);
     command.add(aarTask);
 
+    traceSession?.onGradleAboutToStart();
     final sw = Stopwatch()..start();
     RunResult result;
     try {
@@ -945,7 +1058,10 @@ To fix this, you can either:
       ),
     );
 
+    traceSession?.onGradleFinished(aarTask);
+
     if (result.exitCode != 0) {
+      traceSession?.abortOnGradleFailure();
       _logger.printStatus(result.stdout, wrap: false);
       _logger.printError(result.stderr, wrap: false);
       await _checkJavaAndGradleCompatibility(project, androidBuildInfo.buildInfo);
@@ -956,10 +1072,12 @@ To fix this, you can either:
     }
     final Directory repoDirectory = getRepoDirectory(outputDirectory);
     if (!repoDirectory.existsSync()) {
+      traceSession?.abortOnGradleFailure();
       _logger.printStatus(result.stdout, wrap: false);
       _logger.printError(result.stderr, wrap: false);
       throwToolExit('Gradle task $aarTask failed to produce $repoDirectory.', exitCode: exitCode);
     }
+    traceSession?.finish(buildTarget: 'aar', printStatus: _logger.printStatus);
     _logger.printStatus(
       '${_logger.terminal.successMark} '
       'Built ${_fileSystem.path.relative(repoDirectory.path)}',

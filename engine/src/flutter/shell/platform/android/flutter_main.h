@@ -44,6 +44,10 @@ class FlutterMain {
                    jstring kernelPath,
                    jstring appStoragePath,
                    jstring engineCachesPath,
+                   jstring shorebirdYaml,
+                   jstring version,
+                   jstring versionCode,
+                   jstring packageName,
                    jlong initTimeMillis,
                    jint api_level);
 

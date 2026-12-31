@@ -56,6 +56,13 @@ def GetDiaDll():
     else:
       vs_path = vs_toolchain.DetectVisualStudioPath()
     dia_path = os.path.join(vs_path, 'DIA SDK', 'bin', 'amd64')
+    if not os.path.isdir(dia_path):
+      # VS 2026 ARM64 images place DIA SDK under bin/arm64 (no amd64 directory).
+      for arch in ('arm64', 'x64', 'x86'):
+        candidate = os.path.join(vs_path, 'DIA SDK', 'bin', arch)
+        if os.path.isdir(candidate):
+          dia_path = candidate
+          break
 
   os.environ = environ_bak
   return os.path.join(dia_path, DIA_DLL[msvs_version])

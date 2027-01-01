@@ -409,8 +409,12 @@ if [ "$WANT_UNIVERSAL" = "1" ]; then
     echo "$ARCHS" | grep -q "arm64"
     echo "$ARCHS" | grep -q "x86_64"
     if [ "$SKIP_VERIFY" != "1" ] && /usr/bin/pgrep -q oahd; then
-      arch -arm64 "$STAGED_TMP/universal/${bin}" --version >/dev/null
-      arch -x86_64 "$STAGED_TMP/universal/${bin}" --version >/dev/null
+      local_ver_flag="--version"
+      if [ "${bin}" = "analyze_snapshot" ]; then
+        local_ver_flag="--sdk_version"
+      fi
+      arch -arm64 "$STAGED_TMP/universal/${bin}" "$local_ver_flag" >/dev/null
+      arch -x86_64 "$STAGED_TMP/universal/${bin}" "$local_ver_flag" >/dev/null
     fi
   done
   (cd "$STAGED_TMP/universal" && zip -q ../darwin-universal-x64.zip gen_snapshot analyze_snapshot)

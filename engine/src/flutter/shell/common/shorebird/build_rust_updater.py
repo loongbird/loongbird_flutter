@@ -7,6 +7,7 @@
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 
@@ -48,6 +49,10 @@ def main():
   parser.add_argument(
       '--windows-clang', help='The engine\'s clang.exe; given for a Windows arm64 target'
   )
+  parser.add_argument(
+      '--ohos-toolchain',
+      help='Path to the OHOS LLVM toolchain directory (containing bin/aarch64-unknown-linux-ohos-clang)',
+  )
   args = parser.parse_args()
 
   env = os.environ.copy()
@@ -55,6 +60,7 @@ def main():
   is_android = 'android' in args.rust_target
   is_apple_ios = 'apple-ios' in args.rust_target
   is_apple_darwin = 'apple-darwin' in args.rust_target
+  is_ohos = 'ohos' in args.rust_target
 
   if is_android:
     if not args.ndk_path or not args.android_api_level:
@@ -93,6 +99,9 @@ def main():
 
   if args.windows_clang:
     env[f'CC_{args.rust_target.replace("-", "_")}'] = os.path.abspath(args.windows_clang)
+
+  if is_ohos:
+    _configure_ohos_env(env, args.rust_target, args.ohos_toolchain)
 
   # GN passes paths relative to the build output dir (which is cwd when
   # Ninja runs the action). Resolve them to absolute paths so they work
@@ -243,6 +252,68 @@ def _configure_linux_env(env, rust_target, clang_dir, sysroot):
   env[f'CARGO_TARGET_{cargo_triple}_RUSTFLAGS'] = ' '.join(
       f'-C link-arg={flag}' for flag in flags + ['-fuse-ld=lld']
   )
+
+
+def _configure_ohos_env(env, rust_target, ohos_toolchain):
+  """Set environment variables so cargo can cross-compile for OpenHarmony."""
+  llvm_bin = None
+  if ohos_toolchain:
+    candidate = os.path.join(os.path.abspath(ohos_toolchain), 'bin')
+    if os.path.exists(os.path.join(candidate, f'{rust_target}-clang')):
+      llvm_bin = candidate
+    else:
+      # BiSheng toolchain may live under hms/native/BiSheng; fall back to
+      # openharmony/native/llvm/bin next to it or via DEVECO_SDK_HOME.
+      alt = os.path.abspath(
+          os.path.join(ohos_toolchain, '..', '..', '..', 'openharmony', 'native', 'llvm', 'bin')
+      )
+      if os.path.exists(os.path.join(alt, f'{rust_target}-clang')):
+        llvm_bin = alt
+
+  if not llvm_bin:
+    for var in ('OHOS_NDK_HOME', 'OHOS_SDK_HOME', 'HOS_SDK_HOME', 'DEVECO_SDK_HOME'):
+      base = env.get(var)
+      if not base:
+        continue
+      for rel in (
+          os.path.join('llvm', 'bin'),
+          os.path.join('native', 'llvm', 'bin'),
+          os.path.join('default', 'openharmony', 'native', 'llvm', 'bin'),
+      ):
+        candidate = os.path.join(base, rel)
+        if os.path.exists(os.path.join(candidate, f'{rust_target}-clang')):
+          llvm_bin = candidate
+          break
+      if llvm_bin:
+        break
+
+  if not llvm_bin:
+    raise RuntimeError(
+        f'Could not locate OHOS LLVM toolchain bin containing {rust_target}-clang'
+    )
+
+  clang = os.path.join(llvm_bin, f'{rust_target}-clang')
+  clangxx = os.path.join(llvm_bin, f'{rust_target}-clang++')
+  ar = os.path.join(llvm_bin, 'llvm-ar')
+  ranlib = os.path.join(llvm_bin, 'llvm-ranlib')
+
+  triple_lower = rust_target.replace('-', '_')
+  triple_upper = triple_lower.upper()
+  env[f'CC_{triple_lower}'] = clang
+  env[f'CXX_{triple_lower}'] = clangxx
+  env[f'AR_{triple_lower}'] = ar
+  env[f'RANLIB_{triple_lower}'] = ranlib
+  env[f'CARGO_TARGET_{triple_upper}_LINKER'] = clang
+
+  # Point aws-lc-sys's CMake build at the exact ohos.toolchain.cmake inside the
+  # native NDK root (derived from llvm/bin -> ../..), so aws-lc-sys does not
+  # double-append `native/` when OHOS_NDK_HOME already points at native/.
+  native_dir = os.path.abspath(os.path.join(llvm_bin, '..', '..'))
+  toolchain_cmake = os.path.join(native_dir, 'build', 'cmake', 'ohos.toolchain.cmake')
+  if os.path.exists(toolchain_cmake):
+    env.setdefault(f'CMAKE_TOOLCHAIN_FILE_{triple_lower}', toolchain_cmake)
+  if shutil.which('ninja'):
+    env.setdefault(f'CMAKE_GENERATOR_{triple_lower}', 'Ninja')
 
 
 if __name__ == '__main__':

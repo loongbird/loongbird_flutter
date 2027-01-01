@@ -188,7 +188,7 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
     return false;
   }
 
-#if FML_OS_ANDROID || FML_OS_IOS
+#if FML_OS_ANDROID || FML_OS_IOS || FML_OS_OHOS
   // The app's own sandbox, so nothing else writes here.
   auto code_cache_dir =
       fml::paths::JoinPaths({args.code_cache_path, shorebird_updater_dir_name});

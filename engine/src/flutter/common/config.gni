@@ -75,12 +75,12 @@ if (slimpeller) {
 # package:shorebird_code_push finds no updater symbols and reports itself
 # unavailable. Must match shorebird_updater_supported in
 # shell/common/shorebird/build_rust_updater.gni.
-if ((is_android || is_ios || is_linux || is_mac || is_win) &&
+if ((is_android || is_ios || is_linux || is_mac || is_win || is_ohos) &&
     flutter_runtime_mode != "debug") {
   feature_defines_list += [ "SHOREBIRD_PLATFORM_SUPPORTED=1" ]
 }
 
-if (is_ios) {
+if (is_ios || is_ohos) {
   feature_defines_list += [ "SHOREBIRD_USE_INTERPRETER=1" ]
 }
 

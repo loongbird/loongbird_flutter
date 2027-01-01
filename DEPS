@@ -17,6 +17,11 @@ vars = {
   'llvm_git': 'https://llvm.googlesource.com',
   'dart_ai_rev': '9c96bfe5f091c9451eff5b59c9bffeb2e806b875',
   'skia_revision': '8df24be66531469e576a806749a0202ae26b8d08',
+  # Loongbird OHOS dart-sdk and updater fork revisions (Flutter 3.47.9 / Dart 3.13.7).
+  'dart_sdk_git': 'https://github.com/loongbird/loongbird_dart_sdk.git',
+  'dart_sdk_revision': '966e17daa4d625ca8b92493cf8ef50ffc8900ff4',
+  'updater_git': 'https://github.com/loongbird/loongbird_updater.git',
+  'updater_rev': '4c38fac6ea3fedf3f1d0a47451cf494a16558f55',
 
   # Do not download the Emscripten SDK by default.
   # This prevents us from downloading the Emscripten toolchain for builds
@@ -286,7 +291,7 @@ deps = {
    Var('dart_git') + '/ai.git' + '@' + Var('dart_ai_rev'),
 
   'engine/src/flutter/third_party/dart':
-   Var('dart_git') + '/sdk.git' + '@' + Var('dart_revision'),
+   Var('dart_sdk_git') + '@' + Var('dart_sdk_revision'),
 
   # WARNING: Unused Dart dependencies in the list below till "WARNING:" marker are removed automatically - see create_updated_flutter_deps.py.
 
@@ -477,6 +482,9 @@ deps = {
   'engine/src/flutter/third_party/ocmock':
    Var('flutter_git') + '/third_party/ocmock' + '@' +  Var('ocmock_rev'),
 
+  'engine/src/flutter/third_party/updater':
+   Var('updater_git') + '@' + Var('updater_rev'),
+
   'engine/src/flutter/third_party/libjpeg-turbo/src':
    Var('flutter_git') + '/third_party/libjpeg-turbo' + '@' + '0fb821f3b2e570b2783a94ccd9a2fb1f4916ae9f',
 
@@ -626,8 +634,8 @@ deps = {
         'version': 'version:21'
        }
      ],
-     'condition': 'not (host_os == "linux" and host_cpu == "arm64")',
-     # Always download the JDK since java is required for running the formatter.
+     # Honor download_jdk so hosts without a CIPD OpenJDK package (e.g. linux-arm64) can sync cleanly.
+     'condition': 'download_jdk and not (host_os == "linux" and host_cpu == "arm64")',
      'dep_type': 'cipd',
    },
 

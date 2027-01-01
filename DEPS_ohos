@@ -18,6 +18,11 @@ vars = {
   'ohos_git': 'https://gitcode.com/CPF-Flutter',
   'dart_ai_rev': '9c96bfe5f091c9451eff5b59c9bffeb2e806b875',
   'skia_revision': 'a62f09c683160ffbd801d78123662cc0da889ba6',
+  # Loongbird OHOS dart-sdk and updater fork revisions (Flutter 3.47.9 / Dart 3.13.7).
+  'dart_sdk_git': 'https://github.com/loongbird/loongbird_dart_sdk.git',
+  'dart_sdk_revision': '966e17daa4d625ca8b92493cf8ef50ffc8900ff4',
+  'updater_git': 'https://github.com/loongbird/loongbird_updater.git',
+  'updater_rev': '4c38fac6ea3fedf3f1d0a47451cf494a16558f55',
 
   # Do not download the Emscripten SDK by default.
   # This prevents us from downloading the Emscripten toolchain for builds
@@ -64,6 +69,7 @@ vars = {
   'dart_binaryen_rev': '9926156a583cec3d22d521232b31c70fa9a87dc1',
   'dart_boringssl_rev': 'c7eb007fd10627f1abb41a3e368b85e24cd20af9',
   'dart_core_rev': 'be0b1531c445a185d3e93887b8d0355fc766c314',
+  'dart_devtools_rev': '12d595649f189f1896722623f72599077f476848',
   'dart_ecosystem_rev': '848b3bf3b757d2e9ae4d60030eeed5756c87783f',
   'dart_http_rev': '5d94ef52582867e077bf41c3fa20fb8b1d1d834e',
   'dart_i18n_rev': 'd0683bdea253d19a4350f5bc2be9017aba61837f',
@@ -292,7 +298,7 @@ deps = {
    Var('dart_git') + '/ai.git' + '@' + Var('dart_ai_rev'),
 
   'engine/src/flutter/third_party/dart':
-   Var('ohos_git') + '/fluttertpc_dart_sdk.git' + '@' + 'c0600ec82a40b21eae3f3ee6841bb535939527bd',
+   Var('dart_sdk_git') + '@' + Var('dart_sdk_revision'),
 
   # WARNING: Unused Dart dependencies in the list below till "WARNING:" marker are removed automatically - see create_updated_flutter_deps.py.
 
@@ -300,7 +306,7 @@ deps = {
    Var('chromium_git') + '/external/github.com/WebAssembly/binaryen.git' + '@' + Var('dart_binaryen_rev'),
 
   'engine/src/flutter/third_party/dart/third_party/devtools':
-   'https://gitcode.com/CPF-Flutter/devtools_artifacts.git' + '@' + '14c9360a3e9261a99fdf662e5d3da8f61a83a120',
+   {'dep_type': 'cipd', 'packages': [{'package': 'dart/third_party/flutter/devtools', 'version': 'git_revision:' + Var('dart_devtools_rev')}]},
 
   'engine/src/flutter/third_party/dart/third_party/perfetto/src':
    Var('chromium_git') + '/external/github.com/google/perfetto' + '@' + Var('dart_perfetto_rev'),
@@ -483,6 +489,9 @@ deps = {
   'engine/src/flutter/third_party/ocmock':
    Var('flutter_git') + '/third_party/ocmock' + '@' +  Var('ocmock_rev'),
 
+  'engine/src/flutter/third_party/updater':
+   Var('updater_git') + '@' + Var('updater_rev'),
+
   'engine/src/flutter/third_party/libjpeg-turbo/src':
    Var('flutter_git') + '/third_party/libjpeg-turbo' + '@' + '0fb821f3b2e570b2783a94ccd9a2fb1f4916ae9f',
 
@@ -632,8 +641,8 @@ deps = {
         'version': 'version:21'
        }
      ],
-     'condition': 'not (host_os == "linux" and host_cpu == "arm64")',
-     # Always download the JDK since java is required for running the formatter.
+     # Honor download_jdk so hosts without a CIPD OpenJDK package (e.g. linux-arm64) can sync cleanly.
+     'condition': 'download_jdk and not (host_os == "linux" and host_cpu == "arm64")',
      'dep_type': 'cipd',
    },
 

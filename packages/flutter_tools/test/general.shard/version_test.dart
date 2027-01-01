@@ -1662,7 +1662,10 @@ void main() {
         ],
         stdout: 'origin/flutter_release/3.41.4-rc2',
       ),
-      // Falls through to tag-based fallback.
+      // Falls through to OHOS git describe, then tag-based fallback.
+      const FakeCommand(
+        command: <String>['git', 'describe', '--match', '*.*.*', '--long', '--tags', 'HEAD'],
+      ),
       const FakeCommand(
         command: <String>[
           'git',
@@ -2153,6 +2156,20 @@ void main() {
             environment: <String, String>{'PATH': '/usr/bin'}, // GIT_DIR should be missing
           ),
         );
+        processManager.addCommand(
+          const FakeCommand(
+            command: <String>[
+              'git',
+              'for-each-ref',
+              '--contains',
+              'REVISION_A',
+              '--format',
+              '%(refname:short)',
+              'refs/remotes/origin/flutter_release/*',
+            ],
+            environment: <String, String>{'PATH': '/usr/bin'},
+          ),
+        );
         // OHOS: when no tag points at HEAD, the fork first resolves the
         // current version via `git describe` before discovering the newest tag.
         processManager.addCommand(
@@ -2167,20 +2184,6 @@ void main() {
               'REVISION_A',
             ],
             stdout: '1.0.0-10-gREVISION_A',
-            environment: <String, String>{'PATH': '/usr/bin'},
-          ),
-        );
-        processManager.addCommand(
-          const FakeCommand(
-            command: <String>[
-              'git',
-              'for-each-ref',
-              '--contains',
-              'REVISION_A',
-              '--format',
-              '%(refname:short)',
-              'refs/remotes/origin/flutter_release/*',
-            ],
             environment: <String, String>{'PATH': '/usr/bin'},
           ),
         );

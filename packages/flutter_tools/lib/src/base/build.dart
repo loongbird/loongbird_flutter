@@ -210,7 +210,10 @@ class AOTSnapshotter {
     // the concept of "optimizes patch snapshot" from "uses linker" and probably
     // only uses the linker on iOS, but optimize patch snapshots everywhere.
     // TODO(eseidel): TargetPlatform.darwin doesn't use the linker.
-    final bool usesLinker = platform == TargetPlatform.ios || platform == TargetPlatform.darwin;
+    final bool usesLinker =
+        platform == TargetPlatform.ios ||
+        platform == TargetPlatform.darwin ||
+        platform == TargetPlatform.ohos_arm64;
     final dumpLinkInfoArgs = <String>[
       // Shorebird dumps the class table information during snapshot compilation which is later used during linking.
       '--print_class_table_link_debug_info_to=${_fileSystem.path.join(outputDir.parent.path, 'App.class_table.json')}',

@@ -46,7 +46,7 @@ const Set<String> _standardXcodeScriptPhases = <String>{'Run Script', 'Thin Bina
 String _appleSubdirFor(NativeFingerprintPlatform platform) => switch (platform) {
   NativeFingerprintPlatform.ios => 'ios',
   NativeFingerprintPlatform.macos => 'macos',
-  NativeFingerprintPlatform.android => throw ArgumentError.value(
+  NativeFingerprintPlatform.android || NativeFingerprintPlatform.ohos => throw ArgumentError.value(
     platform,
     'platform',
     'Expected ios or macos',

@@ -14,7 +14,8 @@ import '../build_info.dart';
 enum NativeFingerprintPlatform {
   android,
   ios,
-  macos;
+  macos,
+  ohos;
 
   String get wireName => name;
 }
@@ -131,6 +132,30 @@ const Set<String> appleNativeExcludedExts = <String>{
   '.perspectivev3',
   '.xcuserstate',
 };
+
+/// Shared directory and file exclusion defaults for OHOS native trees.
+const Set<String> ohosNativeExcludedDirs = <String>{
+  '.clangd',
+  '.cxx',
+  '.hvigor',
+  '.idea',
+  '.preview',
+  '.test',
+  'build',
+  'har',
+  'node_modules',
+  'oh_modules',
+};
+const Set<String> ohosNativeExcludedFiles = <String>{
+  '.DS_Store',
+  'BuildProfile.ets',
+  'libvmservice_snapshot.so',
+  'local.properties',
+  'oh-package-lock.json5',
+  'package-lock.json',
+  'package.json',
+};
+const Set<String> ohosNativeExcludedExts = <String>{'.iml', '.log'};
 
 /// Returns [targetPath] relative to [rootPath] with forward-slash separators so
 /// hashes match across worktrees and operating systems.
@@ -359,16 +384,29 @@ String pluginVersionToken(FileSystem fs, String? pluginPath, NativeFingerprintPl
     NativeFingerprintPlatform.android => const <String>['android'],
     NativeFingerprintPlatform.ios => const <String>['ios', 'darwin'],
     NativeFingerprintPlatform.macos => const <String>['macos', 'darwin'],
+    NativeFingerprintPlatform.ohos => const <String>['ohos'],
   };
-  final Set<String> excludedDirs = platform == NativeFingerprintPlatform.android
-      ? androidNativeExcludedDirs
-      : appleNativeExcludedDirs;
-  final Set<String> excludedFiles = platform == NativeFingerprintPlatform.android
-      ? androidNativeExcludedFiles
-      : appleNativeExcludedFiles;
-  final Set<String> excludedExts = platform == NativeFingerprintPlatform.android
-      ? androidNativeExcludedExts
-      : appleNativeExcludedExts;
+  final (
+    Set<String> excludedDirs,
+    Set<String> excludedFiles,
+    Set<String> excludedExts,
+  ) = switch (platform) {
+    NativeFingerprintPlatform.android => (
+      androidNativeExcludedDirs,
+      androidNativeExcludedFiles,
+      androidNativeExcludedExts,
+    ),
+    NativeFingerprintPlatform.ios || NativeFingerprintPlatform.macos => (
+      appleNativeExcludedDirs,
+      appleNativeExcludedFiles,
+      appleNativeExcludedExts,
+    ),
+    NativeFingerprintPlatform.ohos => (
+      ohosNativeExcludedDirs,
+      ohosNativeExcludedFiles,
+      ohosNativeExcludedExts,
+    ),
+  };
 
   final entries = <String, String>{'pubspec.yaml': pubspecToken};
   for (final subdir in nativeSubdirs) {

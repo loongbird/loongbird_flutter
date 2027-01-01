@@ -355,6 +355,14 @@ function registerFlutterTask(node: HvigorNode, sdkPath: string, buildMode: strin
       if (extraFrontEndOptions) {
         flutterArgs.push(`--ExtraFrontEndOptions=${extraFrontEndOptions}`)
       }
+      const shorebirdEncodedPublicKey = getParameter('SHOREBIRD_ENCODED_PUBLIC_KEY')
+      if (shorebirdEncodedPublicKey) {
+        flutterArgs.push(`-dShorebirdPublicKey=${shorebirdEncodedPublicKey}`)
+      }
+      const shorebirdDdMaxBytes = getParameter('SHOREBIRD_BUILD_DD_MAX_BYTES')
+      if (shorebirdDdMaxBytes) {
+        flutterArgs.push(`-dShorebirdDdMaxBytes=${shorebirdDdMaxBytes}`)
+      }
       flutterArgs.push(`-dOhosArchs=${targetPlatforms.join(' ')}`)
       flutterArgs.push(...targetNames)
       const command = flutterArgs.join(' ')
